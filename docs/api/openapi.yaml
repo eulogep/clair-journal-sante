@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Clair Health Journal API
-  version: 1.9.0
+  version: 1.10.0
   description: API privée du journal Clair. Le schéma exécutable complet est servi sur /openapi.json.
   contact:
     name: Euloge Junior MABIALA
@@ -496,6 +496,23 @@ paths:
       responses:
         "200": { description: Estimation déterministe de la quantité consommée }
         "404": { description: Recette absente ou non autorisée }
+  /v1/progress-charts:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: Calculer les séries descriptives sur 7, 30 ou 90 jours
+      parameters:
+        - in: query
+          name: period
+          schema: { type: integer, enum: [7, 30, 90], default: 30 }
+        - in: query
+          name: student_id
+          schema: { type: string, format: uuid }
+          description: Obligatoire pour un coach, ignoré pour son propre compte élève
+      responses:
+        "200": { description: Séries autorisées avec jours manquants explicites }
+        "403": { description: Rôle ou cible invalide }
+        "404": { description: Relation absente, révoquée ou non autorisée }
+        "422": { description: Période invalide }
 components:
   securitySchemes:
     bearerAuth:

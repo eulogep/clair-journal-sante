@@ -885,6 +885,43 @@ class ProgressPhotoNoteUpdate(BaseModel):
         return normalized or None
 
 
+class ProgressPoint(BaseModel):
+    date: date
+    value: float | None
+
+
+class ProgressSeries(BaseModel):
+    metric: Literal[
+        "weight",
+        "calories",
+        "protein",
+        "carbohydrates",
+        "fat",
+        "hydration",
+        "sleep",
+        "energy",
+        "activity",
+        "report_frequency",
+        "goals_completed",
+        "tasks_completed",
+    ]
+    label: str
+    unit: str
+    aggregation: Literal["sum", "average", "latest", "count"]
+    points: list[ProgressPoint]
+
+
+class ProgressChartsResponse(BaseModel):
+    student_id: str
+    student_name: str
+    period_days: Literal[7, 30, 90]
+    date_from: date
+    date_to: date
+    series: list[ProgressSeries]
+    disclaimer: str
+    generated_at: datetime
+
+
 class NotificationResponse(BaseModel):
     id: str
     recipient_id: str

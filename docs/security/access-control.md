@@ -36,6 +36,10 @@ Le navigateur constitue l’unique frontière. Il n’existe ni compte ni sépar
 - Poids associé à une photo masqué sans `can_view_weight`
 - Contenu OneDrive servi par proxy privé sans URL permanente ni jeton client
 - Jetons OAuth chiffrés côté serveur et supprimés lors d’une révocation détectée
+- Séries coach recalculées uniquement pour une relation acceptée et le bon élève
+- Nutrition, poids, sommeil, activité, hydratation et bien-être filtrés séparément
+- Rapports brouillons ou rouverts exclus de toutes les séries coach
+- Objectifs et tâches visibles dans les graphiques uniquement pour leur coach auteur
 - Validation de tâche réservée à l’élève ciblé et idempotente par date
 - Notifications filtrées par leur `recipient_id`, avec réponse `404` pour tout autre compte
 - Filtre `user_id` sur chaque lecture et écriture métier

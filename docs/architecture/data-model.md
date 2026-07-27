@@ -169,3 +169,5 @@
 - Une invitation consommée, refusée, expirée ou révoquée ne peut pas être rejouée.
 - Une relation révoquée bloque immédiatement toutes les lectures coach.
 - Le rôle `coach` seul ne donne jamais accès aux données d’un élève.
+- Les graphiques sont des projections calculées et ne créent aucune table d’agrégats.
+- Un jour sans mesure reste absent (`null`) au lieu d’être transformé en valeur zéro.

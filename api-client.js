@@ -155,6 +155,11 @@
       const query = studentId ? `?student_id=${encodeURIComponent(studentId)}` : "";
       return request(`/v1/goals${query}`);
     },
+    async getProgressCharts(period = 30, studentId = "") {
+      const query = new URLSearchParams({ period: String(period) });
+      if (studentId) query.set("student_id", studentId);
+      return request(`/v1/progress-charts?${query}`);
+    },
     async createGoal(goal) {
       return request("/v1/goals", {
         method: "POST",

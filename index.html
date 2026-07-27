@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="fr">
 <head>
-  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#f7f4ed"><meta name="referrer" content="no-referrer"><meta name="author" content="Euloge Junior MABIALA"><meta name="application-version" content="1.9.0">
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#f7f4ed"><meta name="referrer" content="no-referrer"><meta name="author" content="Euloge Junior MABIALA"><meta name="application-version" content="1.10.0">
   <title>Clair — Journal santé privé</title><link rel="manifest" href="manifest.webmanifest"><link rel="stylesheet" href="styles.css"><link rel="stylesheet" href="share.css">
 </head>
 <body>
@@ -46,7 +46,11 @@
         </aside>
       </div>
     </section>
-    <section id="trendsView" class="view hidden page"><p class="eyebrow">TENDANCES</p><h1>Prendre du recul.</h1><p class="lead">Des tendances prudentes apparaissent seulement quand plusieurs jours sont renseignés.</p><div id="trendCards" class="trend-grid"></div></section>
+    <section id="trendsView" class="view hidden page">
+      <div class="dashboard-heading"><div><p class="eyebrow">TENDANCES</p><h1>Prendre du recul.</h1><p class="lead">Des courbes descriptives calculées depuis les données existantes, sans interprétation médicale.</p></div><button id="refreshChartsBtn" class="button outline">Actualiser</button></div>
+      <div class="chart-controls"><label>Période<select id="chartPeriod"><option value="7">7 jours</option><option value="30" selected>30 jours</option><option value="90">90 jours</option></select></label><label id="chartStudentField" class="hidden">Élève<select id="chartStudent"></select></label></div>
+      <p id="chartsPeriodLabel" class="share-help"></p><div id="trendCards" class="trend-grid"></div><div id="progressChartsGrid" class="progress-charts-grid"></div><p id="chartsError" class="notice" role="alert"></p><p class="share-help">Les jours sans donnée restent visibles. Les valeurs déclarées et estimées ne constituent ni une analyse médicale ni une recommandation.</p>
+    </section>
     <section id="coachDashboardView" class="view hidden page">
       <div class="dashboard-heading">
         <div><p class="eyebrow">ESPACE COACH</p><h1>Suivre avec mesure.</h1><p class="lead">Uniquement les rapports finalisés et les catégories autorisées par chaque élève.</p></div>
@@ -178,7 +182,7 @@
       </section>
     </section>
   </main>
-  <footer class="app-footer"><span>Developed by Euloge Junior MABIALA</span><button id="aboutBtn" type="button">À propos</button><span>Version 1.9.0</span></footer>
+  <footer class="app-footer"><span>Developed by Euloge Junior MABIALA</span><button id="aboutBtn" type="button">À propos</button><span>Version 1.10.0</span></footer>
   <dialog id="profileDialog" class="profile-dialog">
     <button id="closeProfile" class="dialog-close" aria-label="Fermer">×</button>
     <p class="eyebrow">PROFIL DU COMPTE</p>
@@ -220,7 +224,7 @@
     <p class="eyebrow">À PROPOS</p>
     <h2>Clair — Journal santé privé</h2>
     <p>Clair aide à structurer un journal personnel de santé et de bien-être. Il ne réalise aucun diagnostic et ne remplace pas un professionnel de santé.</p>
-    <p><strong>Version 1.9.0</strong></p>
+    <p><strong>Version 1.10.0</strong></p>
     <p>Developed by Euloge Junior MABIALA</p>
   </dialog>
   <dialog id="invitationDialog" class="invitation-dialog">
@@ -392,6 +396,6 @@
     <p id="photoDetailMeta"></p><p id="photoDetailNote"></p>
   </dialog>
   <template id="timelineTemplate"><article class="timeline-item"><div class="timeline-icon"></div><div class="timeline-copy"><div class="timeline-meta"><span class="timeline-category"></span><time></time></div><h3></h3><p></p><small></small></div><div class="entry-actions"><button class="repeat-entry" aria-label="Répéter cette entrée alimentaire">↻</button><button class="edit-entry" aria-label="Modifier cette entrée">✎</button><button class="delete-entry" aria-label="Supprimer cette entrée">×</button></div></article></template>
-  <div id="toast" role="status"></div><script src="api-client.js"></script><script src="progress-photos.js"></script><script src="barcode-polyfill-loader.js"></script><script src="barcode-scanner.js"></script><script src="app.js"></script>
+  <div id="toast" role="status"></div><script src="api-client.js"></script><script src="progress-photos.js"></script><script src="progress-charts.js"></script><script src="barcode-polyfill-loader.js"></script><script src="barcode-scanner.js"></script><script src="app.js"></script>
 </body>
 </html>

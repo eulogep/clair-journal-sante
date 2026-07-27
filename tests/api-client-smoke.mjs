@@ -100,6 +100,11 @@ const context = {
     if (url.endsWith("/v1/goals") && (!options.method || options.method === "GET")) {
       return response(200, [{ id: "goal-1", title: "Journal quotidien", status: "active", tasks: [] }]);
     }
+    if (url.endsWith("/v1/progress-charts?period=7")) return response(200, {
+      student_id: "user-1", student_name: "Alice", period_days: 7,
+      date_from: "2026-07-21", date_to: "2026-07-27",
+      series: [{ metric: "sleep", label: "Sommeil", unit: "h", aggregation: "sum", points: [] }]
+    });
     if (url.endsWith("/v1/goals/goal-1") && options.method === "PATCH") {
       return response(200, { id: "goal-1", title: "Journal quotidien", status: "completed", tasks: [] });
     }
@@ -271,6 +276,7 @@ const goal = await api.createGoal({
 });
 assert.equal(goal.id, "goal-1");
 assert.equal((await api.listGoals())[0].id, "goal-1");
+assert.equal((await api.getProgressCharts(7)).period_days, 7);
 assert.equal((await api.updateGoal("goal-1", { status: "completed" })).status, "completed");
 assert.equal((await api.createGoalTask("goal-1", { title: "Valider" })).id, "task-1");
 assert.equal((await api.completeTask("task-1")).source, "manual");

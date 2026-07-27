@@ -1,5 +1,5 @@
 from collections import defaultdict
-from datetime import timedelta
+from datetime import date, timedelta
 
 from fastapi import APIRouter
 from sqlalchemy import func, select
@@ -116,7 +116,7 @@ def read_coach_dashboard(
 ) -> CoachDashboardResponse:
     require_role(user, "coach")
     now = utcnow()
-    today = now.date()
+    today = date.today()
     week_start = today - timedelta(days=6)
     relationships = db.scalars(
         select(CoachStudentRelationship)

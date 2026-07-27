@@ -2,7 +2,7 @@
 
 Backend FastAPI du journal santé privé.
 
-Version 1.9.0 — Developed by Euloge Junior MABIALA.
+Version 1.10.0 — Developed by Euloge Junior MABIALA.
 
 ## Développement rapide avec SQLite
 
@@ -78,6 +78,13 @@ et PKCE. Le callback chiffre les jetons avec AES-256-GCM. L’API limite Microso
 Graph à `Files.ReadWrite.AppFolder`, traite les images côté serveur et ne
 retourne jamais de jeton ou d’URL publique. La configuration Entra complète est
 documentée dans `docs/onedrive-progress-photos.md`.
+
+## Graphiques de progression
+
+`GET /v1/progress-charts` calcule à la demande les séries de 7, 30 ou 90 jours
+depuis les entrées, rapports, objectifs et tâches existants. Aucune table
+d’agrégats n’est créée. Pour un coach, `student_id` est obligatoire et chaque
+série est supprimée si la relation ou la permission correspondante manque.
 
 ## PostgreSQL avec Docker
 

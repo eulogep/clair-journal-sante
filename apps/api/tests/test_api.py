@@ -2,7 +2,7 @@ import json
 import io
 import os
 from base64 import urlsafe_b64encode
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from types import SimpleNamespace
 from urllib.parse import parse_qs, urlsplit
 
@@ -33,10 +33,13 @@ from app.models import (
     CloudOAuthState,
     CoachInvitation,
     CoachStudentRelationship,
+    Goal,
+    GoalTask,
     Notification,
     ProductCache,
     ProgressPhoto,
     ShareLink,
+    TaskCompletion,
     utcnow,
 )
 from app.onedrive import CloudRevoked, OneDriveProvider, TokenCipher, process_photo
@@ -268,7 +271,8 @@ def test_openapi_schema_contains_public_routes():
     assert "/v1/cloud/onedrive/connect" in schema["paths"]
     assert "/v1/progress-photos" in schema["paths"]
     assert "/v1/progress-photos/{photo_id}/content" in schema["paths"]
-    assert schema["info"]["version"] == "1.9.0"
+    assert "/v1/progress-charts" in schema["paths"]
+    assert schema["info"]["version"] == "1.10.0"
     assert schema["info"]["contact"]["name"] == "Euloge Junior MABIALA"
 
 
@@ -922,7 +926,7 @@ def test_coach_dashboard_filters_students_reports_and_health_metrics(
     with SessionLocal() as db:
         assign_role(db, "dashboard-coach@example.com", "coach")
         assign_role(db, "dashboard-other-coach@example.com", "coach")
-    dashboard_date = datetime.now(timezone.utc).date().isoformat()
+    dashboard_date = date.today().isoformat()
 
     first_invitation = client.post(
         "/v1/coach/invitations",
@@ -1175,7 +1179,7 @@ def test_goal_assignment_task_completion_progress_and_isolation(
             "permissions": {"can_assign_goals": True},
         },
     ).json()
-    today = datetime.now(timezone.utc).date().isoformat()
+    today = date.today().isoformat()
     created = client.post(
         "/v1/goals",
         headers=headers(coach_token),
@@ -1330,7 +1334,7 @@ def test_report_comments_permissions_notifications_and_soft_delete(
             },
         },
     ).json()
-    report_date = datetime.now(timezone.utc).date().isoformat()
+    report_date = date.today().isoformat()
     assert (
         client.post(
             "/v1/entries",
@@ -2545,3 +2549,179 @@ def test_onedrive_provider_matches_oauth_and_graph_app_folder_contract(monkeypat
     assert provider.access_token(db, connection) == "access-2"
     assert provider.cipher.decrypt(connection.encrypted_refresh_token) == "refresh-2"
     assert db.commits == 1
+
+
+def test_progress_charts_missing_days_and_coach_permissions(client: TestClient):
+    student_token = register(client, "charts-student@example.com")
+    coach_token = register(client, "charts-coach@example.com")
+    outsider_token = register(client, "charts-outsider@example.com")
+    with SessionLocal() as db:
+        assign_role(db, "charts-coach@example.com", "coach")
+        assign_role(db, "charts-outsider@example.com", "coach")
+
+    entries = [
+        {
+            "date": "2026-07-26",
+            "category": "food",
+            "title": "Repas",
+            "source": "Repas déclaré",
+            "values": {
+                "calories": 260,
+                "protein": 15,
+                "carbs": 30,
+                "fat": 8,
+            },
+        },
+        {
+            "date": "2026-07-26",
+            "category": "sleep",
+            "title": "Sommeil",
+            "source": "Sommeil déclaré",
+            "values": {"hours": 8},
+        },
+        {
+            "date": "2026-07-26",
+            "category": "weight",
+            "title": "Poids",
+            "source": "Poids déclaré",
+            "values": {"kg": 74},
+        },
+        {
+            "date": "2026-07-27",
+            "category": "food",
+            "title": "Repas brouillon",
+            "source": "Repas déclaré",
+            "values": {
+                "calories": 100,
+                "protein": 5,
+                "carbs": 12,
+                "fat": 3,
+            },
+        },
+    ]
+    for index, payload in enumerate(entries):
+        response = client.post(
+            "/v1/entries",
+            headers=headers(student_token, f"chart-entry-key-{index:04d}"),
+            json=payload,
+        )
+        assert response.status_code == 201
+    assert (
+        client.post(
+            "/v1/reports/2026-07-26/complete",
+            headers=headers(student_token),
+        ).status_code
+        == 200
+    )
+
+    invitation = client.post(
+        "/v1/coach/invitations",
+        headers=headers(coach_token),
+        json={"invited_email": "charts-student@example.com"},
+    ).json()
+    relationship = client.post(
+        "/v1/invitations/accept",
+        headers=headers(student_token),
+        json={
+            "token": invitation["token"],
+            "permissions": {"can_view_nutrition": True},
+        },
+    ).json()
+    with SessionLocal() as db:
+        goal = Goal(
+            coach_id=relationship["coach_id"],
+            student_id=relationship["student_id"],
+            title="Objectif terminé",
+            start_date=datetime(2026, 7, 20).date(),
+            status="completed",
+            priority="medium",
+            updated_at=datetime(2026, 7, 27, tzinfo=timezone.utc),
+        )
+        db.add(goal)
+        db.flush()
+        task = GoalTask(goal_id=goal.id, title="Tâche", frequency="once")
+        db.add(task)
+        db.flush()
+        db.add(
+            TaskCompletion(
+                task_id=task.id,
+                student_id=relationship["student_id"],
+                completion_date=datetime(2026, 7, 27).date(),
+                source="manual",
+            )
+        )
+        db.commit()
+
+    student = client.get(
+        "/v1/progress-charts?period=7&date_to=2026-07-27",
+        headers=headers(student_token),
+    )
+    assert student.status_code == 200, student.json()
+    student_series = {item["metric"]: item for item in student.json()["series"]}
+    assert len(student_series) == 12
+    assert len(student_series["calories"]["points"]) == 7
+    calories = {
+        point["date"]: point["value"]
+        for point in student_series["calories"]["points"]
+    }
+    assert calories["2026-07-25"] is None
+    assert calories["2026-07-26"] == 260
+    assert calories["2026-07-27"] == 100
+    assert student_series["goals_completed"]["points"][-1]["value"] == 1
+    assert student_series["tasks_completed"]["points"][-1]["value"] == 1
+
+    student_id = relationship["student_id"]
+    coach = client.get(
+        f"/v1/progress-charts?period=7&date_to=2026-07-27&student_id={student_id}",
+        headers=headers(coach_token),
+    )
+    assert coach.status_code == 200
+    coach_series = {item["metric"]: item for item in coach.json()["series"]}
+    assert set(coach_series) == {
+        "calories",
+        "protein",
+        "carbohydrates",
+        "fat",
+        "report_frequency",
+    }
+    assert coach_series["calories"]["points"][-1]["value"] is None
+    assert coach_series["report_frequency"]["points"][-2]["value"] == 1
+    assert (
+        client.get(
+            f"/v1/progress-charts?period=7&student_id={student_id}",
+            headers=headers(outsider_token),
+        ).status_code
+        == 404
+    )
+
+    permissions = relationship["permissions"]
+    permissions["can_view_sleep"] = True
+    permissions["can_assign_goals"] = True
+    assert (
+        client.put(
+            f"/v1/student/relationships/{relationship['id']}/permissions",
+            headers=headers(student_token),
+            json=permissions,
+        ).status_code
+        == 200
+    )
+    expanded = client.get(
+        f"/v1/progress-charts?period=7&date_to=2026-07-27&student_id={student_id}",
+        headers=headers(coach_token),
+    ).json()
+    expanded_metrics = {item["metric"] for item in expanded["series"]}
+    assert {"sleep", "goals_completed", "tasks_completed"} <= expanded_metrics
+    assert (
+        client.post(
+            f"/v1/student/relationships/{relationship['id']}/revoke",
+            headers=headers(student_token),
+        ).status_code
+        == 200
+    )
+    assert (
+        client.get(
+            f"/v1/progress-charts?period=7&student_id={student_id}",
+            headers=headers(coach_token),
+        ).status_code
+        == 404
+    )

@@ -1,5 +1,17 @@
 # Journal des modifications
 
+## 1.10.0 — 2026-07-27
+
+- Séries de progression calculées depuis les données existantes, sans duplication
+- Périodes fixes de 7, 30 ou 90 jours et dates affichées explicitement
+- Poids, nutrition, hydratation, sommeil, activité, énergie, rapports, objectifs et tâches
+- Valeurs absentes conservées comme jours manquants plutôt que remplacées par zéro
+- Rapports brouillons et rouverts exclus des graphiques coach
+- Filtrage indépendant de chaque métrique selon les permissions de l’élève
+- Objectifs et tâches coach limités aux éléments attribués par ce coach
+- Graphiques SVG accessibles et responsive, sans bibliothèque supplémentaire
+- Repli sur les données locales de l’élève lorsque l’API est hors ligne
+
 ## 1.9.0 — 2026-07-27
 
 - OAuth Microsoft serveur avec `state` anti-CSRF, PKCE S256 et scope App Folder

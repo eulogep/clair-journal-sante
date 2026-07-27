@@ -2,7 +2,7 @@
 
 Prototype PWA local d’un journal santé intelligent.
 
-Version 1.9.0 — Developed by Euloge Junior MABIALA.
+Version 1.10.0 — Developed by Euloge Junior MABIALA.
 
 Le dépôt contient aussi un backend FastAPI dans `apps/api`, avec comptes locaux de développement, isolation des utilisateurs, audit et idempotence persistante.
 
@@ -35,6 +35,8 @@ Le dépôt contient aussi un backend FastAPI dans `apps/api`, avec comptes locau
 - Import caméra ou photothèque, compression locale et reprise hors ligne IndexedDB
 - Galerie filtrable et comparaison côte à côte sans analyse morphologique
 - Lecture coach conditionnée à `can_view_progress_photos`
+- Graphiques SVG 7, 30 ou 90 jours calculés à la demande sans table d’agrégats
+- Jours manquants explicites, repli local hors ligne et filtrage coach par métrique
 - Recherche explicite et code-barres Open Food Facts avec cache serveur
 - Scan caméra des codes-barres EAN/UPC sur les navigateurs compatibles
 - Produits favoris synchronisés avec portion habituelle

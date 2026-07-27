@@ -40,6 +40,7 @@ from .openfoodfacts import (
     search_products,
 )
 from .profiles import router as profiles_router
+from .progress_charts import router as progress_charts_router
 from .reports import (
     complete_report_record,
     reopen_report_record,
@@ -115,7 +116,7 @@ async def lifespan(_: FastAPI):
 
 app = FastAPI(
     title="Clair Health Journal API",
-    version="1.9.0",
+    version="1.10.0",
     description="API privée du journal Clair. Elle n’effectue aucun diagnostic médical.",
     contact={"name": "Euloge Junior MABIALA"},
     lifespan=lifespan,
@@ -147,6 +148,7 @@ app.include_router(reports_router)
 app.include_router(dashboard_router)
 app.include_router(goals_comments_router)
 app.include_router(cloud_photos_router)
+app.include_router(progress_charts_router)
 
 
 @app.get("/health")
