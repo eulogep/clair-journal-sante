@@ -30,6 +30,25 @@
     return response.status === 204 ? null : response.json();
   }
 
+  async function requestBlob(path) {
+    let response;
+    try {
+      response = await fetch(`${baseUrl()}${path}`, {
+        headers: token() ? { Authorization: `Bearer ${token()}` } : {}
+      });
+    } catch {
+      throw new Error("API_INDISPONIBLE");
+    }
+    if (!response.ok) {
+      let detail = `Erreur ${response.status}`;
+      try { detail = (await response.json()).detail || detail; } catch {}
+      const error = new Error(detail);
+      error.status = response.status;
+      throw error;
+    }
+    return response.blob();
+  }
+
   function rememberSession(result, email) {
     sessionStorage.setItem(TOKEN_KEY, result.access_token);
     sessionStorage.setItem(EMAIL_KEY, email.trim().toLowerCase());
@@ -177,6 +196,51 @@
     },
     async deleteReportComment(commentId) {
       return request(`/v1/comments/${encodeURIComponent(commentId)}`, {
+        method: "DELETE"
+      });
+    },
+    async getOneDriveStatus() {
+      return request("/v1/cloud/onedrive/status");
+    },
+    async connectOneDrive() {
+      return request("/v1/cloud/onedrive/connect");
+    },
+    async disconnectOneDrive() {
+      return request("/v1/cloud/onedrive/disconnect", { method: "DELETE" });
+    },
+    async uploadProgressPhoto(blob, metadata) {
+      const query = new URLSearchParams({
+        category: metadata.category,
+        capture_date: metadata.captureDate,
+        local_client_id: metadata.localClientId,
+        original_filename: metadata.originalFilename || "photo.jpg"
+      });
+      return request(`/v1/progress-photos?${query}`, {
+        method: "POST",
+        headers: { "Content-Type": blob.type || "image/jpeg" },
+        body: blob
+      });
+    },
+    async listProgressPhotos(filters = {}) {
+      const query = new URLSearchParams();
+      if (filters.studentId) query.set("student_id", filters.studentId);
+      if (filters.category) query.set("category", filters.category);
+      if (filters.dateFrom) query.set("date_from", filters.dateFrom);
+      if (filters.dateTo) query.set("date_to", filters.dateTo);
+      const suffix = query.toString() ? `?${query}` : "";
+      return request(`/v1/progress-photos${suffix}`);
+    },
+    async getProgressPhotoContent(photoId) {
+      return requestBlob(`/v1/progress-photos/${encodeURIComponent(photoId)}/content`);
+    },
+    async updateProgressPhotoNote(photoId, note) {
+      return request(`/v1/progress-photos/${encodeURIComponent(photoId)}`, {
+        method: "PATCH",
+        body: JSON.stringify({ note })
+      });
+    },
+    async deleteProgressPhoto(photoId) {
+      return request(`/v1/progress-photos/${encodeURIComponent(photoId)}`, {
         method: "DELETE"
       });
     },

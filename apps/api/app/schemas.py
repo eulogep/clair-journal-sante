@@ -834,6 +834,57 @@ class CoachCommentResponse(BaseModel):
     edited_at: datetime | None
 
 
+class CloudConnectResponse(BaseModel):
+    provider: Literal["onedrive"] = "onedrive"
+    authorization_url: str
+    expires_at: datetime
+
+
+class CloudConnectionResponse(BaseModel):
+    provider: Literal["onedrive"] = "onedrive"
+    enabled: bool
+    configured: bool
+    connected: bool
+    connected_at: datetime | None
+    revoked_at: datetime | None
+    scope: str | None
+
+
+class ProgressPhotoResponse(BaseModel):
+    id: str
+    user_id: str
+    category: Literal[
+        "front", "side", "back", "arms", "legs", "abs", "meal", "scale", "other"
+    ]
+    capture_date: date
+    original_filename: str
+    mime_type: str
+    size_bytes: int
+    width: int
+    height: int
+    upload_status: Literal[
+        "pending_upload", "uploading", "uploaded", "failed", "deleted"
+    ]
+    local_client_id: str
+    note: str | None
+    content_url: str | None
+    weight_kg: float | None
+    created_at: datetime
+    updated_at: datetime
+
+
+class ProgressPhotoNoteUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    note: str | None = Field(default=None, max_length=1000)
+
+    @field_validator("note")
+    @classmethod
+    def normalize_photo_note(cls, value: str | None) -> str | None:
+        normalized = value.strip() if value is not None else None
+        return normalized or None
+
+
 class NotificationResponse(BaseModel):
     id: str
     recipient_id: str

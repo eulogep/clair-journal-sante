@@ -2,7 +2,7 @@
 
 Prototype PWA local d’un journal santé intelligent.
 
-Version 1.8.0 — Developed by Euloge Junior MABIALA.
+Version 1.9.0 — Developed by Euloge Junior MABIALA.
 
 Le dépôt contient aussi un backend FastAPI dans `apps/api`, avec comptes locaux de développement, isolation des utilisateurs, audit et idempotence persistante.
 
@@ -31,6 +31,10 @@ Le dépôt contient aussi un backend FastAPI dans `apps/api`, avec comptes locau
 - Dashboard coach mobile avec élèves liés, rapports finalisés et métriques autorisées
 - Objectifs partagés, tâches validables par l’élève et progression actualisée
 - Commentaires du coach liés aux rapports, modifiables et supprimables
+- Photos privées dans le dossier d’application OneDrive, sans URL publique
+- Import caméra ou photothèque, compression locale et reprise hors ligne IndexedDB
+- Galerie filtrable et comparaison côte à côte sans analyse morphologique
+- Lecture coach conditionnée à `can_view_progress_photos`
 - Recherche explicite et code-barres Open Food Facts avec cache serveur
 - Scan caméra des codes-barres EAN/UPC sur les navigateurs compatibles
 - Produits favoris synchronisés avec portion habituelle
@@ -75,6 +79,11 @@ Les invitations coach suivent le même principe avec le fragment `#invite=`.
 Le coach copie le lien affiché une seule fois et le transmet à l’élève. L’envoi
 automatique par e-mail sera ajouté lorsqu’un fournisseur de messagerie sera
 configuré ; aucune clé de messagerie n’est actuellement requise.
+
+Les photos de progression utilisent Microsoft Graph avec le scope minimal
+`Files.ReadWrite.AppFolder`. Les jetons OAuth restent chiffrés côté serveur et
+ne sont jamais remis au navigateur. La procédure Entra, les limites et le modèle
+d’autorisation sont détaillés dans `docs/onedrive-progress-photos.md`.
 
 Le scan caméra nécessite un contexte sécurisé : HTTPS en déploiement ou `localhost` en développement. L’API native `BarcodeDetector` est utilisée lorsqu’elle existe ; un moteur local ZBar/WebAssembly prend le relais lorsqu’il est compatible. Le scan reste à stabiliser sur Brave iOS ; voir `docs/known-issues.md`. La saisie du code reste toujours disponible.
 

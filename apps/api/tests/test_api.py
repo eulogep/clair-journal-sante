@@ -1,6 +1,10 @@
-import os
 import json
+import io
+import os
+from base64 import urlsafe_b64encode
 from datetime import datetime, timedelta, timezone
+from types import SimpleNamespace
+from urllib.parse import parse_qs, urlsplit
 
 os.environ["APP_ENV"] = "test"
 os.environ["DATABASE_URL"] = "sqlite://"
@@ -8,13 +12,16 @@ os.environ["TOKEN_SECRET"] = "test-secret-that-is-long-enough-for-settings"
 os.environ["DEEPSEEK_API_KEY"] = ""
 os.environ["OPENAI_API_KEY"] = ""
 
-import pytest
 import httpx
+import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from PIL import Image
 from sqlalchemy import select
 
+from app import cloud_photos
 from app.agent import AgentExtractor
+from app.cloud_photos import provider_dependency
 from app.config import Settings
 from app.database import Base, SessionLocal, engine
 from app.hardening import MemoryRateLimiter, RateLimitMiddleware
@@ -22,12 +29,17 @@ from app.manage_roles import assign_role
 from app.main import app
 from app.models import (
     AuditEvent,
+    CloudConnection,
+    CloudOAuthState,
     CoachInvitation,
     CoachStudentRelationship,
     Notification,
     ProductCache,
+    ProgressPhoto,
     ShareLink,
+    utcnow,
 )
+from app.onedrive import CloudRevoked, OneDriveProvider, TokenCipher, process_photo
 from app.openfoodfacts import OpenFoodFactsUnavailable, get_open_food_facts_client
 from app.schemas import AgentExtractRequest
 from app.sharing import token_digest
@@ -62,6 +74,74 @@ def headers(token: str, key: str | None = None) -> dict[str, str]:
     if key:
         result["Idempotency-Key"] = key
     return result
+
+
+class FakeOneDriveProvider:
+    def __init__(self):
+        encryption_key = urlsafe_b64encode(b"k" * 32).decode().rstrip("=")
+        self.settings = Settings(
+            onedrive_enabled=True,
+            token_encryption_key=encryption_key,
+            microsoft_client_id="test-client",
+            microsoft_client_secret="test-secret",
+        )
+        self.cipher = TokenCipher(encryption_key)
+        self.files: dict[str, bytes] = {}
+        self.upload_count = 0
+        self.revoked = False
+
+    def authorization_url(self, state: str, challenge: str) -> str:
+        return (
+            "https://login.microsoftonline.com/common/oauth2/v2.0/authorize"
+            f"?state={state}&code_challenge={challenge}&code_challenge_method=S256"
+        )
+
+    def exchange_code(self, code: str, verifier: str) -> dict:
+        assert code == "valid-code"
+        assert len(verifier) >= 43
+        return {
+            "access_token": "raw-access-token",
+            "refresh_token": "raw-refresh-token",
+            "expires_in": 3600,
+            "scope": "offline_access Files.ReadWrite.AppFolder",
+        }
+
+    def bootstrap(self, token: str) -> tuple[str, str, str]:
+        assert token == "raw-access-token"
+        return "microsoft-user", "drive-id", "app-root-id"
+
+    def upload(
+        self,
+        db,
+        connection,
+        category: str,
+        capture_date,
+        filename: str,
+        content: bytes,
+    ) -> tuple[str, str]:
+        if self.revoked:
+            raise CloudRevoked
+        self.upload_count += 1
+        file_id = f"file-{filename}"
+        self.files[file_id] = content
+        return file_id, f"folder-{category}-{capture_date.year}"
+
+    def download(self, db, connection, file_id: str) -> bytes:
+        if self.revoked:
+            raise CloudRevoked
+        return self.files[file_id]
+
+    def delete(self, db, connection, file_id: str) -> None:
+        if self.revoked:
+            raise CloudRevoked
+        self.files.pop(file_id, None)
+
+
+def jpeg_bytes(width: int = 80, height: int = 60) -> bytes:
+    output = io.BytesIO()
+    image = Image.new("RGB", (width, height), "#6f8f79")
+    image.save(output, format="JPEG", exif=Image.Exif())
+    return output.getvalue()
 
 
 def food_payload() -> dict:
@@ -144,6 +224,32 @@ def test_production_settings_require_https_and_explicit_hosts():
         allowed_hosts="api.example.com",
     )
     assert production.hosts == ["api.example.com"]
+    with pytest.raises(ValueError, match="TOKEN_ENCRYPTION_KEY"):
+        Settings(
+            app_env="production",
+            token_secret="a-unique-production-secret-with-32-characters",
+            public_web_url="https://journal.example.com",
+            allowed_origins="https://journal.example.com",
+            allowed_hosts="api.example.com",
+            onedrive_enabled=True,
+            token_encryption_key="invalid",
+            microsoft_client_id="client-id",
+            microsoft_client_secret="client-secret",
+            microsoft_redirect_uri="https://api.example.com/v1/cloud/onedrive/callback",
+        )
+    configured = Settings(
+        app_env="production",
+        token_secret="a-unique-production-secret-with-32-characters",
+        public_web_url="https://journal.example.com",
+        allowed_origins="https://journal.example.com",
+        allowed_hosts="api.example.com",
+        onedrive_enabled=True,
+        token_encryption_key=urlsafe_b64encode(b"k" * 32).decode().rstrip("="),
+        microsoft_client_id="client-id",
+        microsoft_client_secret="client-secret",
+        microsoft_redirect_uri="https://api.example.com/v1/cloud/onedrive/callback",
+    )
+    assert configured.onedrive_enabled is True
 
 
 def test_openapi_schema_contains_public_routes():
@@ -159,7 +265,10 @@ def test_openapi_schema_contains_public_routes():
     assert "/v1/goals" in schema["paths"]
     assert "/v1/tasks/{task_id}/complete" in schema["paths"]
     assert "/v1/reports/{report_id}/comments" in schema["paths"]
-    assert schema["info"]["version"] == "1.8.0"
+    assert "/v1/cloud/onedrive/connect" in schema["paths"]
+    assert "/v1/progress-photos" in schema["paths"]
+    assert "/v1/progress-photos/{photo_id}/content" in schema["paths"]
+    assert schema["info"]["version"] == "1.9.0"
     assert schema["info"]["contact"]["name"] == "Euloge Junior MABIALA"
 
 
@@ -2035,3 +2144,404 @@ def test_share_expiration_and_empty_permissions_are_enforced(client: TestClient)
     listed = client.get("/v1/shares", headers=headers(token))
     assert listed.status_code == 200
     assert listed.json()[0]["status"] == "expired"
+
+
+def test_onedrive_oauth_uses_pkce_hashed_state_and_encrypted_tokens(
+    client: TestClient, monkeypatch
+):
+    fake = FakeOneDriveProvider()
+    monkeypatch.setattr(cloud_photos, "settings", fake.settings)
+    app.dependency_overrides[provider_dependency] = lambda: fake
+    token = register(client, "onedrive-oauth@example.com")
+
+    disconnected = client.get(
+        "/v1/cloud/onedrive/status", headers=headers(token)
+    ).json()
+    assert disconnected == {
+        "provider": "onedrive",
+        "enabled": True,
+        "configured": True,
+        "connected": False,
+        "connected_at": None,
+        "revoked_at": None,
+        "scope": None,
+    }
+
+    connect = client.get(
+        "/v1/cloud/onedrive/connect", headers=headers(token)
+    )
+    assert connect.status_code == 200
+    authorization_url = connect.json()["authorization_url"]
+    query = parse_qs(urlsplit(authorization_url).query)
+    raw_state = query["state"][0]
+    assert query["code_challenge_method"] == ["S256"]
+    assert len(query["code_challenge"][0]) == 43
+
+    with SessionLocal() as db:
+        stored_state = db.scalar(select(CloudOAuthState))
+        assert stored_state is not None
+        assert stored_state.state_hash != raw_state
+        assert raw_state not in stored_state.encrypted_code_verifier
+
+    invalid = client.get(
+        "/v1/cloud/onedrive/callback?state=invalid&code=valid-code",
+        follow_redirects=False,
+    )
+    assert invalid.status_code == 404
+    callback = client.get(
+        f"/v1/cloud/onedrive/callback?state={raw_state}&code=valid-code",
+        follow_redirects=False,
+    )
+    assert callback.status_code == 307
+    assert callback.headers["location"].endswith("#onedrive=connected")
+    assert (
+        client.get(
+            f"/v1/cloud/onedrive/callback?state={raw_state}&code=valid-code",
+            follow_redirects=False,
+        ).status_code
+        == 404
+    )
+
+    with SessionLocal() as db:
+        connection = db.scalar(select(CloudConnection))
+        assert connection is not None
+        assert "raw-access-token" not in connection.encrypted_access_token
+        assert "raw-refresh-token" not in connection.encrypted_refresh_token
+        assert fake.cipher.decrypt(connection.encrypted_access_token) == "raw-access-token"
+        assert (
+            fake.cipher.decrypt(connection.encrypted_refresh_token)
+            == "raw-refresh-token"
+        )
+
+    connected = client.get(
+        "/v1/cloud/onedrive/status", headers=headers(token)
+    ).json()
+    assert connected["connected"] is True
+    disconnected = client.delete(
+        "/v1/cloud/onedrive/disconnect", headers=headers(token)
+    )
+    assert disconnected.status_code == 200
+    assert disconnected.json()["connected"] is False
+
+
+def test_photo_processing_upload_idempotence_private_access_and_delete(
+    client: TestClient, monkeypatch
+):
+    fake = FakeOneDriveProvider()
+    monkeypatch.setattr(cloud_photos, "settings", fake.settings)
+    app.dependency_overrides[provider_dependency] = lambda: fake
+    student_token = register(client, "photo-student@example.com")
+    coach_token = register(client, "photo-coach@example.com")
+    outsider_token = register(client, "photo-outsider@example.com")
+    with SessionLocal() as db:
+        assign_role(db, "photo-coach@example.com", "coach")
+        assign_role(db, "photo-outsider@example.com", "coach")
+
+    connect = client.get(
+        "/v1/cloud/onedrive/connect", headers=headers(student_token)
+    ).json()
+    state = parse_qs(urlsplit(connect["authorization_url"]).query)["state"][0]
+    assert (
+        client.get(
+            f"/v1/cloud/onedrive/callback?state={state}&code=valid-code",
+            follow_redirects=False,
+        ).status_code
+        == 307
+    )
+
+    invitation = client.post(
+        "/v1/coach/invitations",
+        headers=headers(coach_token),
+        json={"invited_email": "photo-student@example.com"},
+    ).json()
+    relationship = client.post(
+        "/v1/invitations/accept",
+        headers=headers(student_token),
+        json={"token": invitation["token"], "permissions": {}},
+    ).json()
+
+    photo_data = jpeg_bytes(2400, 1200)
+    upload_url = (
+        "/v1/progress-photos?category=front&capture_date=2026-07-27"
+        "&local_client_id=device-photo-0001&original_filename=portrait.jpg"
+    )
+    uploaded = client.post(
+        upload_url,
+        headers={**headers(student_token), "Content-Type": "image/jpeg"},
+        content=photo_data,
+    )
+    assert uploaded.status_code == 201
+    photo = uploaded.json()
+    assert photo["width"] == 2048
+    assert photo["height"] == 1024
+    assert photo["mime_type"] == "image/jpeg"
+    assert "external_file_id" not in photo
+    assert "token" not in json.dumps(photo)
+    assert fake.upload_count == 1
+
+    repeated = client.post(
+        upload_url,
+        headers={**headers(student_token), "Content-Type": "image/jpeg"},
+        content=photo_data,
+    )
+    assert repeated.status_code == 201
+    assert repeated.json()["id"] == photo["id"]
+    assert fake.upload_count == 1
+
+    updated = client.patch(
+        f"/v1/progress-photos/{photo['id']}",
+        headers=headers(student_token),
+        json={"note": "  Même lumière, après l’entraînement.  "},
+    )
+    assert updated.status_code == 200
+    assert updated.json()["note"] == "Même lumière, après l’entraînement."
+
+    student_list = client.get(
+        "/v1/progress-photos", headers=headers(student_token)
+    )
+    assert student_list.status_code == 200
+    assert len(student_list.json()) == 1
+    student_id = student_list.json()[0]["user_id"]
+
+    assert (
+        client.get(
+            f"/v1/progress-photos?student_id={student_id}",
+            headers=headers(coach_token),
+        ).status_code
+        == 404
+    )
+    permissions = relationship["permissions"]
+    permissions["can_view_progress_photos"] = True
+    permissions["can_view_weight"] = False
+    assert (
+        client.put(
+            f"/v1/student/relationships/{relationship['id']}/permissions",
+            headers=headers(student_token),
+            json=permissions,
+        ).status_code
+        == 200
+    )
+    coach_list = client.get(
+        f"/v1/progress-photos?student_id={student_id}",
+        headers=headers(coach_token),
+    )
+    assert coach_list.status_code == 200
+    assert coach_list.json()[0]["weight_kg"] is None
+    assert (
+        client.get(
+            f"/v1/progress-photos?student_id={student_id}",
+            headers=headers(outsider_token),
+        ).status_code
+        == 404
+    )
+
+    content = client.get(
+        f"/v1/progress-photos/{photo['id']}/content",
+        headers=headers(coach_token),
+    )
+    assert content.status_code == 200
+    assert content.headers["cache-control"] == "private, no-store, max-age=0"
+    assert content.content.startswith(b"\xff\xd8")
+    with Image.open(io.BytesIO(content.content)) as processed:
+        assert processed.size == (2048, 1024)
+        assert len(processed.getexif()) == 0
+    with SessionLocal() as db:
+        audit = db.scalar(
+            select(AuditEvent).where(AuditEvent.action == "read_progress_photo")
+        )
+        stored_photo = db.get(ProgressPhoto, photo["id"])
+        assert audit is not None
+        assert stored_photo is not None
+        assert stored_photo.external_file_id
+        assert stored_photo.size_bytes == len(content.content)
+
+    assert (
+        client.delete(
+            f"/v1/progress-photos/{photo['id']}", headers=headers(student_token)
+        ).status_code
+        == 204
+    )
+    assert (
+        client.delete(
+            f"/v1/progress-photos/{photo['id']}", headers=headers(student_token)
+        ).status_code
+        == 204
+    )
+    assert client.get(
+        "/v1/progress-photos", headers=headers(student_token)
+    ).json() == []
+    assert client.delete("/v1/account", headers=headers(student_token)).status_code == 204
+    with SessionLocal() as db:
+        assert db.scalar(select(ProgressPhoto)) is None
+        assert db.scalar(select(CloudConnection)) is None
+        assert db.scalar(select(CloudOAuthState)) is None
+
+
+def test_invalid_photo_and_revoked_onedrive_are_handled(
+    client: TestClient, monkeypatch
+):
+    fake = FakeOneDriveProvider()
+    monkeypatch.setattr(cloud_photos, "settings", fake.settings)
+    app.dependency_overrides[provider_dependency] = lambda: fake
+    token = register(client, "photo-revoked@example.com")
+    connect = client.get(
+        "/v1/cloud/onedrive/connect", headers=headers(token)
+    ).json()
+    state = parse_qs(urlsplit(connect["authorization_url"]).query)["state"][0]
+    client.get(
+        f"/v1/cloud/onedrive/callback?state={state}&code=valid-code",
+        follow_redirects=False,
+    )
+
+    url = (
+        "/v1/progress-photos?category=side&capture_date=2026-07-27"
+        "&local_client_id=device-photo-0002"
+    )
+    invalid = client.post(
+        url,
+        headers={**headers(token), "Content-Type": "image/jpeg"},
+        content=b"not-an-image",
+    )
+    assert invalid.status_code == 422
+    fake.revoked = True
+    revoked = client.post(
+        url,
+        headers={**headers(token), "Content-Type": "image/jpeg"},
+        content=jpeg_bytes(),
+    )
+    assert revoked.status_code == 503
+    with SessionLocal() as db:
+        connection = db.scalar(select(CloudConnection))
+        notification = db.scalar(
+            select(Notification).where(
+                Notification.type == "onedrive_connection_lost"
+            )
+        )
+        assert connection is not None
+        assert connection.encrypted_access_token is None
+        assert connection.encrypted_refresh_token is None
+        assert connection.revoked_at is not None
+        assert notification is not None
+
+
+def test_token_cipher_rejects_tampering_and_photo_limits():
+    key = urlsafe_b64encode(b"z" * 32).decode().rstrip("=")
+    cipher = TokenCipher(key)
+    encrypted = cipher.encrypt("secret")
+    assert cipher.decrypt(encrypted) == "secret"
+    with pytest.raises(CloudRevoked):
+        cipher.decrypt(encrypted[:-1] + ("A" if encrypted[-1] != "A" else "B"))
+
+    small_settings = Settings(
+        progress_photo_max_input_bytes=20,
+        progress_photo_max_output_bytes=20,
+    )
+    with pytest.raises(ValueError, match="trop volumineuse"):
+        process_photo(jpeg_bytes(), small_settings)
+
+
+def test_onedrive_provider_matches_oauth_and_graph_app_folder_contract(monkeypatch):
+    key = urlsafe_b64encode(b"g" * 32).decode().rstrip("=")
+    settings = Settings(
+        onedrive_enabled=True,
+        token_encryption_key=key,
+        microsoft_client_id="client-id",
+        microsoft_client_secret="client-secret",
+        microsoft_redirect_uri="https://api.example/v1/cloud/onedrive/callback",
+    )
+    provider = OneDriveProvider(settings)
+    calls: list[tuple] = []
+
+    def fake_post(url, **kwargs):
+        calls.append(("POST", url, kwargs))
+        if url.endswith("/oauth2/v2.0/token"):
+            grant = kwargs["data"]["grant_type"]
+            return httpx.Response(
+                200,
+                json={
+                    "access_token": "access-2" if grant == "refresh_token" else "access-1",
+                    "refresh_token": "refresh-2",
+                    "expires_in": 3600,
+                    "scope": "offline_access Files.ReadWrite.AppFolder",
+                },
+            )
+        assert url.endswith("/children")
+        assert kwargs["json"]["@microsoft.graph.conflictBehavior"] == "fail"
+        return httpx.Response(201, json={"id": "progress-folder"})
+
+    def fake_request(method, url, **kwargs):
+        calls.append((method, url, kwargs))
+        assert kwargs["headers"]["Authorization"].startswith("Bearer ")
+        if url.endswith("/me/drive"):
+            return httpx.Response(
+                200,
+                json={"id": "drive-id", "owner": {"user": {"id": "owner-id"}}},
+            )
+        if url.endswith("/me/drive/special/approot"):
+            return httpx.Response(200, json={"id": "app-root-id"})
+        if method == "PUT" and url.endswith(":/content"):
+            assert kwargs["headers"]["Content-Type"] == "image/jpeg"
+            return httpx.Response(201, json={"id": "file-id"})
+        if method == "GET" and url.endswith("/content"):
+            return httpx.Response(200, content=b"private-image")
+        if method == "DELETE":
+            return httpx.Response(204)
+        raise AssertionError((method, url))
+
+    monkeypatch.setattr(httpx, "post", fake_post)
+    monkeypatch.setattr(httpx, "request", fake_request)
+
+    verifier = "v" * 64
+    authorization = parse_qs(
+        urlsplit(provider.authorization_url("state-value", "challenge-value")).query
+    )
+    assert authorization["scope"] == ["offline_access Files.ReadWrite.AppFolder"]
+    assert authorization["state"] == ["state-value"]
+    assert authorization["code_challenge_method"] == ["S256"]
+    tokens = provider.exchange_code("authorization-code", verifier)
+    token_request = calls[-1][2]["data"]
+    assert token_request["code_verifier"] == verifier
+    assert token_request["redirect_uri"].startswith("https://")
+    assert provider.bootstrap(tokens["access_token"]) == (
+        "owner-id",
+        "drive-id",
+        "app-root-id",
+    )
+
+    connection = SimpleNamespace(
+        revoked_at=None,
+        encrypted_access_token=provider.cipher.encrypt("access-1"),
+        encrypted_refresh_token=provider.cipher.encrypt("refresh-1"),
+        token_expires_at=utcnow() + timedelta(minutes=30),
+        app_root_id="app-root-id",
+        last_refresh_at=None,
+    )
+
+    class DummyDb:
+        commits = 0
+
+        def commit(self):
+            self.commits += 1
+
+    db = DummyDb()
+    file_id, parent_id = provider.upload(
+        db,
+        connection,
+        "front",
+        datetime(2026, 7, 27).date(),
+        "2026-07-27-photo-id.jpg",
+        b"jpeg",
+    )
+    assert (file_id, parent_id) == ("file-id", "progress-folder")
+    assert provider.download(db, connection, file_id) == b"private-image"
+    provider.delete(db, connection, file_id)
+    assert any("/me/drive/special/approot" in call[1] for call in calls)
+    assert any(
+        call[0] == "PUT" and "/me/drive/items/progress-folder:" in call[1]
+        for call in calls
+    )
+
+    connection.token_expires_at = utcnow()
+    assert provider.access_token(db, connection) == "access-2"
+    assert provider.cipher.decrypt(connection.encrypted_refresh_token) == "refresh-2"
+    assert db.commits == 1

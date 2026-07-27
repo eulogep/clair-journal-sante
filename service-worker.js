@@ -1,5 +1,5 @@
-const CACHE = "clair-journal-v23";
-const ASSETS = ["./", "./index.html", "./styles.css", "./share.css", "./api-client.js", "./barcode-polyfill-loader.js", "./barcode-scanner.js", "./app.js", "./manifest.webmanifest", "./icon.svg", "./vendor/barcode/zbar-wasm.js", "./vendor/barcode/zbar.wasm", "./vendor/barcode/barcode-detector-polyfill.js"];
+const CACHE = "clair-journal-v24";
+const ASSETS = ["./", "./index.html", "./styles.css", "./share.css", "./api-client.js", "./progress-photos.js", "./barcode-polyfill-loader.js", "./barcode-scanner.js", "./app.js", "./manifest.webmanifest", "./icon.svg", "./vendor/barcode/zbar-wasm.js", "./vendor/barcode/zbar.wasm", "./vendor/barcode/barcode-detector-polyfill.js"];
 const STATIC_PATHS = new Set(ASSETS.map(asset => new URL(asset, self.location.href).pathname));
 
 self.addEventListener("install", event => {

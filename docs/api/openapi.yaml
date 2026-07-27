@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Clair Health Journal API
-  version: 1.8.0
+  version: 1.9.0
   description: API privée du journal Clair. Le schéma exécutable complet est servi sur /openapi.json.
   contact:
     name: Euloge Junior MABIALA
@@ -351,6 +351,74 @@ paths:
       summary: Supprimer le compte et ses données
       responses:
         "204": { description: Compte supprimé }
+  /v1/cloud/onedrive/status:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: Lire l’état de la connexion OneDrive de l’élève
+      responses:
+        "200": { description: État sans jeton ni identifiant Microsoft }
+        "403": { description: Rôle élève requis }
+  /v1/cloud/onedrive/connect:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: Créer un état OAuth anti-CSRF et une autorisation PKCE
+      responses:
+        "200": { description: URL Microsoft temporaire et expiration }
+        "503": { description: OneDrive non configuré }
+  /v1/cloud/onedrive/callback:
+    get:
+      summary: Consommer le code OAuth côté serveur
+      responses:
+        "307": { description: Retour vers le frontend sans aucun jeton }
+        "404": { description: État absent, expiré ou déjà consommé }
+  /v1/cloud/onedrive/disconnect:
+    delete:
+      security: [{ bearerAuth: [] }]
+      summary: Effacer les jetons OneDrive chiffrés
+      responses:
+        "200": { description: Connexion révoquée localement }
+  /v1/progress-photos:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: Lister les photos autorisées avec filtres
+      responses:
+        "200": { description: Métadonnées sans identifiant Graph ni URL publique }
+        "404": { description: Élève ou galerie coach indisponible }
+    post:
+      security: [{ bearerAuth: [] }]
+      summary: Vérifier, nettoyer, compresser et envoyer une image vers l’App Folder
+      requestBody:
+        required: true
+        content:
+          image/jpeg: { schema: { type: string, format: binary } }
+          image/png: { schema: { type: string, format: binary } }
+          image/webp: { schema: { type: string, format: binary } }
+      responses:
+        "201": { description: Photo envoyée ou reprise idempotente }
+        "409": { description: OneDrive non connecté }
+        "413": { description: Image trop volumineuse }
+        "422": { description: Contenu image invalide }
+        "503": { description: Envoi reporté ou autorisation Microsoft révoquée }
+  /v1/progress-photos/{photo_id}:
+    patch:
+      security: [{ bearerAuth: [] }]
+      summary: Modifier la note d’une photo appartenant à l’élève
+      responses:
+        "200": { description: Note normalisée }
+        "404": { description: Photo absente ou non autorisée }
+    delete:
+      security: [{ bearerAuth: [] }]
+      summary: Supprimer la photo privée dans OneDrive et la galerie
+      responses:
+        "204": { description: Photo supprimée ou déjà absente }
+  /v1/progress-photos/{photo_id}/content:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: Servir le contenu via le proxy privé après autorisation
+      responses:
+        "200": { description: Image avec Cache-Control private, no-store }
+        "404": { description: Photo absente ou lecture non autorisée }
+        "503": { description: OneDrive temporairement indisponible }
   /v1/foods/favorites:
     get:
       security: [{ bearerAuth: [] }]

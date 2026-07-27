@@ -2,7 +2,7 @@
 
 Backend FastAPI du journal santé privé.
 
-Version 1.8.0 — Developed by Euloge Junior MABIALA.
+Version 1.9.0 — Developed by Euloge Junior MABIALA.
 
 ## Développement rapide avec SQLite
 
@@ -68,7 +68,16 @@ Un rapport `draft` ou `reopened` n’est jamais exposé au coach. Depuis la
 version 1.8, les objectifs et tâches utilisent `/v1/goals`, tandis que les
 commentaires sont liés à l’identifiant du rapport. Ils exigent respectivement
 `can_assign_goals` ou `can_comment` et une relation acceptée. Les photos ne
-sont pas simulées avant leur phase. Voir `docs/goals-comments.md`.
+sont lisibles par un coach qu’avec `can_view_progress_photos`. Voir
+`docs/goals-comments.md` et `docs/onedrive-progress-photos.md`.
+
+## OneDrive et photos privées
+
+`GET /v1/cloud/onedrive/connect` démarre un OAuth serveur avec `state` anti-CSRF
+et PKCE. Le callback chiffre les jetons avec AES-256-GCM. L’API limite Microsoft
+Graph à `Files.ReadWrite.AppFolder`, traite les images côté serveur et ne
+retourne jamais de jeton ou d’URL publique. La configuration Entra complète est
+documentée dans `docs/onedrive-progress-photos.md`.
 
 ## PostgreSQL avec Docker
 

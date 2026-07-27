@@ -1,5 +1,17 @@
 # Journal des modifications
 
+## 1.9.0 — 2026-07-27
+
+- OAuth Microsoft serveur avec `state` anti-CSRF, PKCE S256 et scope App Folder
+- Chiffrement AES-256-GCM des jetons d’accès et de renouvellement OneDrive
+- Photos JPEG, PNG ou WebP revérifiées, orientées, redimensionnées et sans EXIF
+- Upload idempotent, reprise après panne et file locale IndexedDB
+- Galerie privée filtrable avec note, suppression et comparaison de deux photos
+- Accès coach limité à la relation acceptée et à `can_view_progress_photos`
+- Poids associé masqué indépendamment sans `can_view_weight`
+- Aucun jeton, identifiant Graph ou lien public exposé au navigateur
+- Migration réversible `0010_onedrive_photos`
+
 ## 1.8.0 — 2026-07-27
 
 - Objectifs coach–élève avec statuts, priorité et progression descriptive

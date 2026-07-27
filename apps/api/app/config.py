@@ -1,3 +1,4 @@
+import base64
 from functools import lru_cache
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -39,6 +40,19 @@ class Settings(BaseSettings):
     deepseek_timeout_seconds: float = 30.0
     agent_max_actions: int = 8
     public_web_url: str = "http://localhost:8080"
+    onedrive_enabled: bool = False
+    token_encryption_key: str | None = None
+    microsoft_client_id: str | None = None
+    microsoft_client_secret: str | None = None
+    microsoft_tenant_id: str = "common"
+    microsoft_redirect_uri: str = "http://localhost:8000/v1/cloud/onedrive/callback"
+    microsoft_scopes: str = "offline_access Files.ReadWrite.AppFolder"
+    microsoft_graph_url: str = "https://graph.microsoft.com/v1.0"
+    microsoft_login_url: str = "https://login.microsoftonline.com"
+    onedrive_timeout_seconds: float = 20.0
+    progress_photo_max_input_bytes: int = 12_582_912
+    progress_photo_max_output_bytes: int = 4_000_000
+    progress_photo_max_dimension: int = 2048
 
     model_config = SettingsConfigDict(env_file=API_ENV_FILE, extra="ignore")
 
@@ -77,6 +91,26 @@ class Settings(BaseSettings):
             errors.append("ALLOWED_ORIGINS doit contenir uniquement des origines HTTPS")
         if not self.hosts or "*" in self.hosts:
             errors.append("ALLOWED_HOSTS doit être une liste explicite")
+        if self.onedrive_enabled and not all(
+            (
+                self.token_encryption_key,
+                self.microsoft_client_id,
+                self.microsoft_client_secret,
+            )
+        ):
+            errors.append("La configuration OneDrive est incomplète")
+        if self.onedrive_enabled and self.token_encryption_key:
+            try:
+                encryption_key = base64.urlsafe_b64decode(
+                    self.token_encryption_key
+                    + "=" * (-len(self.token_encryption_key) % 4)
+                )
+            except Exception:
+                encryption_key = b""
+            if len(encryption_key) != 32:
+                errors.append("TOKEN_ENCRYPTION_KEY doit contenir 32 octets")
+        if self.onedrive_enabled and urlsplit(self.microsoft_redirect_uri).scheme != "https":
+            errors.append("MICROSOFT_REDIRECT_URI doit utiliser HTTPS")
         if errors:
             raise ValueError("Configuration de production invalide : " + "; ".join(errors))
         return self

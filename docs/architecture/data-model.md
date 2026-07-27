@@ -80,6 +80,27 @@
 - contenu, création, modification et suppression logique
 - aucune copie du rapport ou de ses valeurs
 
+## `CloudConnection`
+
+- propriétaire et fournisseur `onedrive`
+- jetons d’accès et de renouvellement exclusivement chiffrés
+- expiration, scope App Folder et horodatages de connexion/révocation
+- identifiants Microsoft et Graph opaques, jamais exposés au client
+
+## `CloudOAuthState`
+
+- propriétaire, fournisseur et SHA-256 du `state`
+- vérificateur PKCE chiffré
+- expiration courte et consommation unique
+
+## `ProgressPhoto`
+
+- propriétaire, catégorie, date de prise et note facultative
+- identifiants OneDrive opaques, nom original nettoyé et MIME réel
+- taille, dimensions, SHA-256 et identifiant client idempotent
+- état `pending_upload`, `uploading`, `uploaded`, `failed` ou `deleted`
+- aucun octet image dans la base Clair
+
 ## `Entry`
 
 - `id`

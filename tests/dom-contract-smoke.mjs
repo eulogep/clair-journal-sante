@@ -4,6 +4,7 @@ import fs from "node:fs";
 const app = fs.readFileSync(new URL("../app.js", import.meta.url), "utf8");
 const html = fs.readFileSync(new URL("../index.html", import.meta.url), "utf8");
 const worker = fs.readFileSync(new URL("../service-worker.js", import.meta.url), "utf8");
+const photos = fs.readFileSync(new URL("../progress-photos.js", import.meta.url), "utf8");
 
 const referencedIds = [...app.matchAll(/\$\("([^"]+)"\)/g)].map(match => match[1]);
 const missingIds = [...new Set(referencedIds)].filter(id =>
@@ -32,5 +33,16 @@ assert.ok(html.includes('id="goalsView"'));
 assert.ok(html.includes('id="goalsList"'));
 assert.ok(html.includes('id="studentReportComments"'));
 assert.ok(html.includes('id="coachReportComments"'));
+assert.ok(html.includes('id="photosNav"'));
+assert.ok(html.includes('id="photosView"'));
+assert.ok(html.includes('id="progressCameraInput"'));
+assert.ok(html.includes('capture="environment"'));
+assert.ok(html.includes('id="photoGallery"'));
+assert.ok(html.includes('id="photoCompare"'));
+assert.ok(html.includes('id="photoStudentSelect"'));
+assert.ok(worker.includes('"./progress-photos.js"'));
+assert.ok(photos.includes("indexedDB.open"));
+assert.ok(photos.includes("can_view_progress_photos"));
+assert.ok(!photos.match(/morpholog|diagnostic automatique/i));
 
 console.log("DOM contract smoke tests passed.");

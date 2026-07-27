@@ -47,6 +47,7 @@ function updateAccountUi(){
   $("accountRole").textContent=role?`Rôle attribué par le serveur : ${roleLabels[role]||role}`:"";$("accountRole").classList.toggle("hidden",!role);
   $("coachDashboardNav").classList.toggle("hidden",role!=="coach");
   $("goalsNav").classList.toggle("hidden",!connected||!["student","coach"].includes(role));
+  $("photosNav").classList.toggle("hidden",!connected||!["student","coach"].includes(role));
   $("studentCommentsCard").classList.toggle("hidden",!connected||role!=="student");
   const managesConnections=connected&&(role==="student"||role==="coach");$("connectionPanel").classList.toggle("hidden",!managesConnections);$("coachConnectionFields").classList.toggle("hidden",role!=="coach");$("studentConnectionFields").classList.toggle("hidden",role!=="student");
   $("notificationPanel").classList.toggle("hidden",!connected);
@@ -696,7 +697,7 @@ async function loadPublicShare(token){
 }
 function trends(s){let ds=Object.values(s.days).filter(d=>d.entries?.length),avg=fn=>ds.length?round(ds.reduce((a,d)=>a+fn(d),0)/ds.length):0;$("trendCards").innerHTML=[["Jours renseignés",ds.length],["Calories moyennes",`${Math.round(avg(d=>totals(d).k))} kcal`],["Sommeil moyen",`${avg(d=>d.entries.find(e=>e.category==="sleep")?.values.hours||0)} h`]].map(x=>`<article><span>${x[0]}</span><strong>${x[1]}</strong><p>${ds.length<3?"Davantage de jours sont nécessaires pour interpréter une tendance.":"Calculé sur les journées renseignées."}</p></article>`).join("")}
 function move(n){let d=new Date(`${date()}T12:00:00`);d.setDate(d.getDate()+n);$("entryDate").value=d.toISOString().slice(0,10);render()}
-function nav(v){document.querySelectorAll(".view").forEach(x=>x.classList.add("hidden"));$(`${v}View`).classList.remove("hidden");document.querySelectorAll(".nav-link").forEach(x=>x.classList.toggle("active",x.dataset.view===v));if(v==="privacy"){loadShareLinks();loadNotifications()}else if(v==="coachDashboard")loadCoachDashboard();else if(v==="goals")loadGoals();else if(v==="journal")loadStudentComments()}
+function nav(v){document.querySelectorAll(".view").forEach(x=>x.classList.add("hidden"));$(`${v}View`).classList.remove("hidden");document.querySelectorAll(".nav-link").forEach(x=>x.classList.toggle("active",x.dataset.view===v));if(v==="privacy"){loadShareLinks();loadNotifications()}else if(v==="coachDashboard")loadCoachDashboard();else if(v==="goals")loadGoals();else if(v==="photos")ClairPhotos.load();else if(v==="journal")loadStudentComments()}
 function productNutritionLabel(product){
   const value=(number,unit)=>number==null?"?":`${round(number)} ${unit}`;
   return`${value(product.calories_100g,"kcal")} · ${value(product.protein_100g,"g prot.")} · ${value(product.carbohydrates_100g,"g gluc.")} · ${value(product.fat_100g,"g lip.")} / 100 g`;

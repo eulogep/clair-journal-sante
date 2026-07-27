@@ -14,6 +14,7 @@ const storage = map => ({
 
 const context = {
   window: {},
+  URLSearchParams,
   sessionStorage: storage(session),
   localStorage: storage(local),
   fetch: async (url, options = {}) => {
@@ -120,6 +121,31 @@ const context = {
     if (url.endsWith("/v1/comments/comment-1") && options.method === "DELETE") {
       return response(204, null);
     }
+    if (url.endsWith("/v1/cloud/onedrive/status")) return response(200, {
+      provider: "onedrive", enabled: true, configured: true, connected: true
+    });
+    if (url.endsWith("/v1/cloud/onedrive/connect")) return response(200, {
+      provider: "onedrive",
+      authorization_url: "https://login.microsoftonline.com/authorize?state=test"
+    });
+    if (url.includes("/v1/progress-photos?") && options.method === "POST") {
+      return response(201, {
+        id: "photo-1", category: "front", capture_date: "2026-07-27",
+        content_url: "/v1/progress-photos/photo-1/content"
+      });
+    }
+    if (url.endsWith("/v1/progress-photos?category=front")) return response(200, [
+      { id: "photo-1", category: "front", capture_date: "2026-07-27" }
+    ]);
+    if (url.endsWith("/v1/progress-photos/photo-1/content")) {
+      return response(200, new Blob(["photo"], { type: "image/jpeg" }));
+    }
+    if (url.endsWith("/v1/progress-photos/photo-1") && options.method === "PATCH") {
+      return response(200, { id: "photo-1", note: JSON.parse(options.body).note });
+    }
+    if (url.endsWith("/v1/progress-photos/photo-1") && options.method === "DELETE") {
+      return response(204, null);
+    }
     if (url.endsWith("/v1/agent/extract")) return response(200, {
       entries: [{
         date: "2026-07-26", timezone: "Europe/Paris", category: "sleep",
@@ -198,7 +224,8 @@ function response(status, body) {
   return {
     ok: status >= 200 && status < 300,
     status,
-    async json() { return body; }
+    async json() { return body; },
+    async blob() { return body; }
   };
 }
 
@@ -251,6 +278,22 @@ assert.equal((await api.listReportComments("day-1"))[0].body, "Bravo");
 assert.equal((await api.createReportComment("day-1", "Bravo")).id, "comment-1");
 assert.equal((await api.updateReportComment("comment-1", "Continue")).body, "Continue");
 assert.equal(await api.deleteReportComment("comment-1"), null);
+assert.equal((await api.getOneDriveStatus()).connected, true);
+assert.ok((await api.connectOneDrive()).authorization_url.startsWith("https://"));
+const photoBlob = new Blob(["photo"], { type: "image/jpeg" });
+const uploadedPhoto = await api.uploadProgressPhoto(photoBlob, {
+  category: "front", captureDate: "2026-07-27",
+  localClientId: "device-photo-0001", originalFilename: "photo.jpg"
+});
+assert.equal(uploadedPhoto.id, "photo-1");
+const uploadCall = calls.at(-1);
+assert.equal(uploadCall.options.body, photoBlob);
+assert.equal(uploadCall.options.headers["Content-Type"], "image/jpeg");
+assert.ok(uploadCall.url.includes("local_client_id=device-photo-0001"));
+assert.equal((await api.listProgressPhotos({ category: "front" }))[0].id, "photo-1");
+assert.equal((await api.getProgressPhotoContent("photo-1")).type, "image/jpeg");
+assert.equal((await api.updateProgressPhotoNote("photo-1", "Même lumière")).note, "Même lumière");
+assert.equal(await api.deleteProgressPhoto("photo-1"), null);
 
 const extraction = await api.extractJournal("J’ai dormi 8 h", "2026-07-26");
 assert.equal(extraction.provider, "openai");

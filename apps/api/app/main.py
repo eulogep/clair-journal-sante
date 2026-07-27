@@ -11,6 +11,7 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from .agent import AgentExtractor, get_agent_extractor
 from .coaching import router as coaching_router
+from .cloud_photos import router as cloud_photos_router
 from .config import get_settings
 from .dashboard import router as dashboard_router
 from .database import Base, engine
@@ -114,7 +115,7 @@ async def lifespan(_: FastAPI):
 
 app = FastAPI(
     title="Clair Health Journal API",
-    version="1.8.0",
+    version="1.9.0",
     description="API privée du journal Clair. Elle n’effectue aucun diagnostic médical.",
     contact={"name": "Euloge Junior MABIALA"},
     lifespan=lifespan,
@@ -145,6 +146,7 @@ app.include_router(coaching_router)
 app.include_router(reports_router)
 app.include_router(dashboard_router)
 app.include_router(goals_comments_router)
+app.include_router(cloud_photos_router)
 
 
 @app.get("/health")

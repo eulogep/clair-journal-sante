@@ -32,6 +32,10 @@ Le navigateur constitue l’unique frontière. Il n’existe ni compte ni sépar
 - Métriques du dashboard filtrées séparément par permission, sans déduire une valeur masquée
 - Objectifs limités au coach propriétaire, à la relation acceptée et à `can_assign_goals`
 - Commentaires limités au rapport finalisé, au coach propriétaire et à `can_comment`
+- Photos coach limitées à la relation acceptée et à `can_view_progress_photos`
+- Poids associé à une photo masqué sans `can_view_weight`
+- Contenu OneDrive servi par proxy privé sans URL permanente ni jeton client
+- Jetons OAuth chiffrés côté serveur et supprimés lors d’une révocation détectée
 - Validation de tâche réservée à l’élève ciblé et idempotente par date
 - Notifications filtrées par leur `recipient_id`, avec réponse `404` pour tout autre compte
 - Filtre `user_id` sur chaque lecture et écriture métier

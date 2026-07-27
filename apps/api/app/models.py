@@ -89,6 +89,15 @@ class User(Base):
     notifications: Mapped[list["Notification"]] = relationship(
         back_populates="recipient", cascade="all, delete-orphan"
     )
+    cloud_connections: Mapped[list["CloudConnection"]] = relationship(
+        back_populates="user", cascade="all, delete-orphan"
+    )
+    cloud_oauth_states: Mapped[list["CloudOAuthState"]] = relationship(
+        back_populates="user", cascade="all, delete-orphan"
+    )
+    progress_photos: Mapped[list["ProgressPhoto"]] = relationship(
+        back_populates="user", cascade="all, delete-orphan"
+    )
 
 
 class CoachProfile(Base):
@@ -479,6 +488,113 @@ class CoachComment(Base):
     coach: Mapped[User] = relationship(foreign_keys=[coach_id])
     student: Mapped[User] = relationship(foreign_keys=[student_id])
     daily_report: Mapped[Day] = relationship(foreign_keys=[daily_report_id])
+
+
+class CloudConnection(Base):
+    __tablename__ = "cloud_connections"
+    __table_args__ = (
+        UniqueConstraint("user_id", "provider", name="uq_cloud_connection_user_provider"),
+        CheckConstraint("provider IN ('onedrive')", name="ck_cloud_connections_provider"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uuid4)
+    user_id: Mapped[str] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), index=True
+    )
+    provider: Mapped[str] = mapped_column(String(20), default="onedrive")
+    encrypted_access_token: Mapped[str | None] = mapped_column(Text, nullable=True)
+    encrypted_refresh_token: Mapped[str | None] = mapped_column(Text, nullable=True)
+    token_expires_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    scope: Mapped[str] = mapped_column(Text)
+    provider_user_id: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    provider_drive_id: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    app_root_id: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    connected_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow
+    )
+    revoked_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    last_refresh_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, onupdate=utcnow
+    )
+    user: Mapped[User] = relationship(back_populates="cloud_connections")
+
+
+class CloudOAuthState(Base):
+    __tablename__ = "cloud_oauth_states"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uuid4)
+    user_id: Mapped[str] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), index=True
+    )
+    provider: Mapped[str] = mapped_column(String(20), default="onedrive")
+    state_hash: Mapped[str] = mapped_column(String(64), unique=True, index=True)
+    encrypted_code_verifier: Mapped[str] = mapped_column(Text)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+    consumed_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow
+    )
+    user: Mapped[User] = relationship(back_populates="cloud_oauth_states")
+
+
+class ProgressPhoto(Base):
+    __tablename__ = "progress_photos"
+    __table_args__ = (
+        UniqueConstraint("user_id", "local_client_id", name="uq_progress_photo_client"),
+        CheckConstraint(
+            "category IN ('front','side','back','arms','legs','abs','meal','scale','other')",
+            name="ck_progress_photos_category",
+        ),
+        CheckConstraint(
+            "upload_status IN ('pending_upload','uploading','uploaded','failed','deleted')",
+            name="ck_progress_photos_status",
+        ),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uuid4)
+    user_id: Mapped[str] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), index=True
+    )
+    category: Mapped[str] = mapped_column(String(20), index=True)
+    capture_date: Mapped[date] = mapped_column(Date, index=True)
+    provider: Mapped[str] = mapped_column(String(20), default="onedrive")
+    external_file_id: Mapped[str | None] = mapped_column(
+        String(255), nullable=True, index=True
+    )
+    external_parent_id: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    original_filename: Mapped[str] = mapped_column(String(255))
+    mime_type: Mapped[str] = mapped_column(String(100))
+    size_bytes: Mapped[int] = mapped_column(Integer)
+    sha256: Mapped[str] = mapped_column(String(64), index=True)
+    width: Mapped[int] = mapped_column(Integer)
+    height: Mapped[int] = mapped_column(Integer)
+    upload_status: Mapped[str] = mapped_column(
+        String(20), default="pending_upload", index=True
+    )
+    local_client_id: Mapped[str] = mapped_column(String(100))
+    note: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, onupdate=utcnow
+    )
+    deleted_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    user: Mapped[User] = relationship(back_populates="progress_photos")
 
 
 class AuditEvent(Base):
