@@ -1,0 +1,58 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+jobs:
+  web:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - name: Lint and syntax
+        run: node --check api-client.js && node --check barcode-polyfill-loader.js && node --check barcode-scanner.js && node --check app.js && node --check service-worker.js
+      - name: Unit and agent evaluations
+        run: node tests/core-smoke.mjs && node tests/api-client-smoke.mjs && node tests/barcode-polyfill-loader-smoke.mjs && node tests/barcode-scanner-smoke.mjs && node tests/dom-contract-smoke.mjs && node tests/sync-smoke.mjs
+      - name: Build check
+        run: test -f index.html && test -f manifest.webmanifest
+
+  api:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/api
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: |
+            apps/api/requirements.txt
+            apps/api/requirements-dev.txt
+      - name: Install dependencies
+        run: pip install -r requirements-dev.txt
+      - name: Lint
+        run: ruff check app tests migrations
+      - name: Type and compilation check
+        run: python -m compileall -q app tests migrations
+      - name: Unit and integration tests
+        run: pytest
+      - name: Database migration check
+        env:
+          APP_ENV: test
+          DATABASE_URL: "sqlite://"
+          TOKEN_SECRET: "ci-migration-secret-long-enough-123"
+        run: alembic upgrade head
+      - name: Dependency audit
+        run: pip-audit -r requirements.txt
+      - name: Secret detection
+        working-directory: ${{ github.workspace }}
+        run: |
+          ! grep -RInE '(sk-[A-Za-z0-9]{20,}|BEGIN (RSA |EC |OPENSSH )?PRIVATE KEY)' --exclude-dir=.git .
+      - name: API build
+        run: docker build -t clair-api:test .

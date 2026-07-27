@@ -1,0 +1,113 @@
+# Journal des modifications
+
+## 1.3.0 — 2026-07-27
+
+- Validation stricte de la configuration HTTPS en production
+- En-têtes HTTP défensifs et validation de l’hôte
+- Limitation anti-abus sur authentification, partage public et agent IA
+- Sonde `/ready` pour la base de données
+- Sauvegarde et restauration SQLite vérifiées
+- Guide de déploiement et modèle d’environnement de production
+
+## 1.2.0 — 2026-07-27
+
+- Liens de partage à expiration configurable
+- Jetons affichés une fois, hachés en base et placés dans un fragment d’URL
+- Permissions explicites pour chaque catégorie sensible
+- Vue publique nettoyée sans texte source ni identité du propriétaire
+- Révocation immédiate et historique d’accès sans adresse IP
+- Migration Alembic et tests d’isolation, expiration et fuite de données
+
+## 1.1.0 — 2026-07-27
+
+- Fournisseur DeepSeek V4 Pro compatible avec un crédit DeepSeek existant
+- Appel de fonction forcé, schéma strict et validation Pydantic
+- Raisonnement long désactivé pour réduire la consommation du crédit
+- URL DeepSeek configurable pour les passerelles compatibles
+- Priorité DeepSeek, puis OpenAI, puis repli déterministe
+
+## 1.0.0 — 2026-07-26
+
+- Endpoint authentifié d’extraction structurée du journal
+- Responses API OpenAI configurable avec `gpt-5.6`, schéma JSON strict et `store: false`
+- Huit propositions maximum, catégories fermées et validation Pydantic
+- Repli déterministe automatique sans clé, sur panne, refus ou sortie invalide
+- Connexion à la saisie PWA uniquement après activation volontaire de la synchronisation
+- Tests d’authentification, de confidentialité, de sécurité et de non-hallucination
+
+## 0.9.0 — 2026-07-26
+
+- Recettes privées et isolées par compte
+- Composition à partir de produits Open Food Facts et quantités en grammes
+- Calcul déterministe de la recette entière, par portion et de la quantité consommée
+- Création, consultation, ajout au journal et suppression depuis l’interface
+- Migration Alembic et tests CRUD, calculs et isolation
+
+## 0.8.0 — 2026-07-26
+
+- Produits favoris isolés et synchronisés par compte
+- Portion habituelle réutilisée lors de la sélection d’un favori
+- Ajout, mise à jour et retrait d’un favori depuis la fenêtre produit
+- Répétition explicite d’une entrée alimentaire existante
+- Migration Alembic et tests d’isolation des favoris
+
+## 0.7.0 — 2026-07-26
+
+- Validation réelle de la lecture Open Food Facts avec le client du projet
+- Scan caméra des codes-barres EAN et UPC sur les navigateurs compatibles
+- Repli ZBar/WebAssembly local pour iPhone et les navigateurs sans BarcodeDetector
+- Capture photo native expérimentale ; Brave iOS reste documenté comme limitation connue
+- Caméra ouverte uniquement sur action explicite et arrêtée après lecture ou fermeture
+- Saisie manuelle conservée comme solution de repli
+- Test autonome du cycle caméra et de la libération du flux vidéo
+
+## 0.6.0 — 2026-07-26
+
+- Lecture de produits Open Food Facts par code-barres
+- Recherche plein texte explicite avec cache d’une heure
+- Cache produit avec repli sur données périmées lors d’une panne
+- Calcul déterministe des portions
+- Sélecteur produit dans l’interface
+- Migration Alembic du cache et tests de l’intégration externe
+
+## 0.5.0 — 2026-07-26
+
+- Écrans d’inscription et de connexion
+- Migration locale vers l’API uniquement après activation explicite
+- Synchronisation bidirectionnelle des journées et entrées
+- File locale de suppressions et reprise après indisponibilité
+- Suppression séparée des données locales et du compte distant
+- Test autonome du client API
+
+## 0.4.0 — 2026-07-26
+
+- Backend FastAPI et configuration PostgreSQL
+- Comptes locaux, consentement et jetons signés
+- Isolation stricte des journées et entrées par utilisateur
+- Idempotence persistante et audit transactionnel
+- Migration Alembic initiale
+- Docker Compose, tests API et workflow CI
+
+## 0.3.0 — 2026-07-26
+
+- Édition directe des entrées
+- Clôture et réouverture des journées
+- Dates naturelles étendues et commande « nouveau jour »
+- Activités, digestion et bien-être davantage structurés
+- Confirmation demandée pour les corrections ambiguës
+- Aliments non quantifiés conservés sans estimation inventée
+- Validation renforcée par des tests de régression
+
+## 0.2.0 — 2026-07-26
+
+- Nouvelle interface Clair responsive
+- Saisie naturelle locale et calculs nutritionnels déterministes
+- Corrections, suppressions, audit et déplacement vers la veille
+- Consentement initial et prévention des doublons
+- Partage à permissions explicites
+- Avertissements non diagnostiques pour symptômes préoccupants
+- Tests du cœur, manifeste PWA et documentation d’architecture
+
+## 0.1.0
+
+- Prototype initial à formulaire et stockage local

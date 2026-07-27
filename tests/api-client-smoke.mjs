@@ -1,0 +1,163 @@
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import vm from "node:vm";
+
+const session = new Map();
+const local = new Map();
+const calls = [];
+
+const storage = map => ({
+  getItem: key => map.has(key) ? map.get(key) : null,
+  setItem: (key, value) => map.set(key, String(value)),
+  removeItem: key => map.delete(key)
+});
+
+const context = {
+  window: {},
+  sessionStorage: storage(session),
+  localStorage: storage(local),
+  fetch: async (url, options = {}) => {
+    calls.push({ url, options });
+    if (url.endsWith("/health")) return response(200, { status: "ok" });
+    if (url.endsWith("/v1/auth/register")) return response(201, { access_token: "signed-token", token_type: "bearer", expires_in: 3600 });
+    if (url.endsWith("/v1/agent/extract")) return response(200, {
+      entries: [{
+        date: "2026-07-26", timezone: "Europe/Paris", category: "sleep",
+        title: "Sommeil : 8 h", source: "J’ai dormi 8 h", values: { hours: 8 },
+        estimated: false, confidence: "high"
+      }],
+      uncertainties: [], safety_message: null, provider: "openai", model: "gpt-5.6"
+    });
+    if (url.endsWith("/v1/public/shares/resolve")) return response(200, {
+      name: "Bilan partagé", date_from: "2026-07-26", date_to: "2026-07-26",
+      permissions: { daily_summary: true }, expires_at: "2026-08-02T10:00:00Z",
+      days: [], disclaimer: "Estimation"
+    });
+    if (url.endsWith("/v1/shares") && options.method === "POST") return response(201, {
+      id: "share-1", name: "Bilan partagé", date_from: "2026-07-26",
+      date_to: "2026-07-26", permissions: { daily_summary: true },
+      status: "active", expires_at: "2026-08-02T10:00:00Z", revoked_at: null,
+      last_accessed_at: null, access_count: 0, created_at: "2026-07-26T10:00:00Z",
+      token: "share-token-that-is-long-enough-0001",
+      url: "https://clair.example/#share=share-token-that-is-long-enough-0001"
+    });
+    if (url.endsWith("/v1/shares") && (!options.method || options.method === "GET")) {
+      return response(200, [{ id: "share-1", name: "Bilan partagé", status: "active" }]);
+    }
+    if (url.endsWith("/v1/shares/share-1/accesses")) return response(200, []);
+    if (url.endsWith("/v1/shares/share-1/revoke")) return response(200, {
+      id: "share-1", name: "Bilan partagé", status: "revoked"
+    });
+    if (url.endsWith("/v1/entries")) return response(201, {
+      id: "remote-entry", category: "food", title: "Riz", source: "200 g de riz",
+      values: { calories: 260 }, estimated: true, confidence: "medium",
+      created_at: "2026-07-26T10:00:00Z", updated_at: "2026-07-26T10:00:00Z"
+    });
+    if (url.includes("/v1/foods/barcode/")) return response(200, {
+      code: "3017624010701", product_name: "Produit test", calories_100g: 500, data_quality: "complete"
+    });
+    if (url.endsWith("/v1/foods/favorites") && (!options.method || options.method === "GET")) {
+      return response(200, [{
+        code: "3017624010701", product_name: "Produit test", calories_100g: 500,
+        data_quality: "complete", default_grams: 30
+      }]);
+    }
+    if (url.includes("/v1/foods/favorites/")) {
+      if (options.method === "DELETE") return response(204, null);
+      return response(200, {
+        code: "3017624010701", product_name: "Produit test", calories_100g: 500,
+        data_quality: "complete", default_grams: JSON.parse(options.body).default_grams
+      });
+    }
+    if (url.endsWith("/v1/recipes") && (!options.method || options.method === "GET")) {
+      return response(200, [{ id: "recipe-1", name: "Recette test", servings: 2 }]);
+    }
+    if (url.endsWith("/v1/recipes") && options.method === "POST") {
+      return response(201, { id: "recipe-1", ...JSON.parse(options.body) });
+    }
+    if (url.endsWith("/v1/recipes/recipe-1/portion")) {
+      return response(200, {
+        recipe_id: "recipe-1", recipe_name: "Recette test", servings: 1,
+        calories_estimated: 300, protein_g: 12, carbohydrates_g: 40, fat_g: 8,
+        fiber_g: 4, confidence: "medium"
+      });
+    }
+    if (url.endsWith("/v1/recipes/recipe-1") && options.method === "DELETE") {
+      return response(204, null);
+    }
+    if (url.includes("/v1/foods/3017624010701/portion")) return response(200, {
+      code: "3017624010701", product_name: "Produit test", grams: 200,
+      calories_estimated: 1000, protein_g: 12, carbohydrates_g: 120, fat_g: 56,
+      fiber_g: 8, confidence: "medium", source: "Open Food Facts"
+    });
+    return response(404, { detail: "Introuvable" });
+  }
+};
+
+function response(status, body) {
+  return {
+    ok: status >= 200 && status < 300,
+    status,
+    async json() { return body; }
+  };
+}
+
+vm.createContext(context);
+vm.runInContext(fs.readFileSync(new URL("../api-client.js", import.meta.url), "utf8"), context);
+const api = context.window.ClairApi;
+
+assert.deepEqual(await api.health(), { status: "ok" });
+await api.register("alice@example.com", "correct-horse-battery-staple");
+assert.equal(api.isAuthenticated(), true);
+assert.equal(api.email(), "alice@example.com");
+
+const extraction = await api.extractJournal("J’ai dormi 8 h", "2026-07-26");
+assert.equal(extraction.provider, "openai");
+const extractCall = calls.at(-1);
+assert.equal(JSON.parse(extractCall.options.body).timezone, "Europe/Paris");
+assert.equal(extractCall.options.headers.Authorization, "Bearer signed-token");
+const createdShare = await api.createShare({
+  name: "Bilan partagé", date_from: "2026-07-26", date_to: "2026-07-26",
+  expires_in_days: 7, permissions: { daily_summary: true }
+});
+assert.equal(createdShare.status, "active");
+assert.equal((await api.listShares())[0].id, "share-1");
+assert.deepEqual(await api.listShareAccesses("share-1"), []);
+assert.equal((await api.revokeShare("share-1")).status, "revoked");
+const publicShare = await api.resolvePublicShare("share-token-that-is-long-enough-0001");
+assert.equal(publicShare.name, "Bilan partagé");
+const publicCall = calls.at(-1);
+assert.equal(publicCall.options.headers.Authorization, undefined);
+
+await api.createEntry(
+  { category: "food", title: "Riz", source: "200 g de riz", values: { calories: 260 }, estimated: true },
+  "2026-07-26",
+  "idempotency-key-0001"
+);
+const createCall = calls.at(-1);
+assert.equal(createCall.options.headers["Idempotency-Key"], "idempotency-key-0001");
+assert.equal(createCall.options.headers.Authorization, "Bearer signed-token");
+
+const product = await api.getProduct("3017624010701");
+assert.equal(product.product_name, "Produit test");
+const favorites = await api.listFavoriteFoods();
+assert.equal(favorites[0].default_grams, 30);
+const savedFavorite = await api.saveFavoriteFood("3017624010701", 45);
+assert.equal(savedFavorite.default_grams, 45);
+await api.deleteFavoriteFood("3017624010701");
+const recipes = await api.listRecipes();
+assert.equal(recipes[0].name, "Recette test");
+const createdRecipe = await api.createRecipe({
+  name: "Recette test", servings: 2,
+  ingredients: [{ product_code: "3017624010701", grams: 100 }]
+});
+assert.equal(createdRecipe.id, "recipe-1");
+const recipePortion = await api.calculateRecipePortion("recipe-1", 1);
+assert.equal(recipePortion.calories_estimated, 300);
+await api.deleteRecipe("recipe-1");
+const portion = await api.calculatePortion("3017624010701", 200);
+assert.equal(portion.calories_estimated, 1000);
+
+api.logout();
+assert.equal(api.isAuthenticated(), false);
+console.log("API client smoke tests passed.");

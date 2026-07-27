@@ -1,0 +1,828 @@
+import os
+import json
+from datetime import datetime, timedelta, timezone
+
+os.environ["APP_ENV"] = "test"
+os.environ["DATABASE_URL"] = "sqlite://"
+os.environ["TOKEN_SECRET"] = "test-secret-that-is-long-enough-for-settings"
+os.environ["DEEPSEEK_API_KEY"] = ""
+os.environ["OPENAI_API_KEY"] = ""
+
+import pytest
+import httpx
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+
+from app.agent import AgentExtractor
+from app.config import Settings
+from app.database import Base, SessionLocal, engine
+from app.hardening import MemoryRateLimiter, RateLimitMiddleware
+from app.main import app
+from app.models import ProductCache, ShareLink
+from app.openfoodfacts import OpenFoodFactsUnavailable, get_open_food_facts_client
+from app.schemas import AgentExtractRequest
+
+
+@pytest.fixture(autouse=True)
+def clean_database():
+    Base.metadata.drop_all(engine)
+    Base.metadata.create_all(engine)
+    yield
+    app.dependency_overrides.clear()
+    Base.metadata.drop_all(engine)
+
+
+@pytest.fixture
+def client():
+    with TestClient(app) as test_client:
+        yield test_client
+
+
+def register(client: TestClient, email: str) -> str:
+    response = client.post(
+        "/v1/auth/register",
+        json={"email": email, "password": "correct-horse-battery-staple"},
+    )
+    assert response.status_code == 201
+    return response.json()["access_token"]
+
+
+def headers(token: str, key: str | None = None) -> dict[str, str]:
+    result = {"Authorization": f"Bearer {token}"}
+    if key:
+        result["Idempotency-Key"] = key
+    return result
+
+
+def food_payload() -> dict:
+    return {
+        "date": "2026-07-26",
+        "category": "food",
+        "title": "200 g Riz cuit",
+        "source": "J’ai mangé 200 g de riz",
+        "values": {
+            "grams": 200,
+            "calories": 260,
+            "protein": 5.4,
+            "carbs": 56,
+            "fat": 0.6,
+        },
+        "estimated": True,
+        "confidence": "medium",
+    }
+
+
+def test_health(client: TestClient):
+    response = client.get("/health")
+    assert response.json() == {"status": "ok"}
+    assert response.headers["cache-control"] == "no-store"
+    assert response.headers["content-security-policy"] == "default-src 'none'"
+    assert response.headers["referrer-policy"] == "no-referrer"
+    assert response.headers["x-content-type-options"] == "nosniff"
+    assert response.headers["x-frame-options"] == "DENY"
+
+
+def test_readiness_checks_database(client: TestClient):
+    assert client.get("/ready").json() == {"status": "ready"}
+
+
+def test_untrusted_host_is_rejected(client: TestClient):
+    assert client.get("/health", headers={"host": "attacker.example"}).status_code == 400
+
+
+def test_memory_rate_limiter_returns_retry_after():
+    limiter = MemoryRateLimiter()
+    assert limiter.check("auth:127.0.0.1", limit=1, window_seconds=60) == (True, 0)
+    allowed, retry_after = limiter.check(
+        "auth:127.0.0.1", limit=1, window_seconds=60
+    )
+    assert allowed is False
+    assert 1 <= retry_after <= 61
+
+
+def test_rate_limit_middleware_returns_429():
+    limited_app = FastAPI()
+    limited_app.add_middleware(
+        RateLimitMiddleware,
+        auth_limit=1,
+        public_share_limit=1,
+        agent_limit=1,
+        window_seconds=60,
+        trusted_proxies=set(),
+    )
+
+    @limited_app.post("/v1/auth/token")
+    def fake_login() -> dict[str, bool]:
+        return {"ok": True}
+
+    with TestClient(limited_app) as limited_client:
+        assert limited_client.post("/v1/auth/token").status_code == 200
+        blocked = limited_client.post("/v1/auth/token")
+    assert blocked.status_code == 429
+    assert int(blocked.headers["retry-after"]) >= 1
+
+
+def test_production_settings_require_https_and_explicit_hosts():
+    with pytest.raises(ValueError, match="Configuration de production invalide"):
+        Settings(app_env="production")
+
+    production = Settings(
+        app_env="production",
+        token_secret="a-unique-production-secret-with-32-characters",
+        public_web_url="https://journal.example.com",
+        allowed_origins="https://journal.example.com",
+        allowed_hosts="api.example.com",
+    )
+    assert production.hosts == ["api.example.com"]
+
+
+def test_openapi_schema_contains_public_routes():
+    schema = app.openapi()
+    assert len(schema["paths"]) >= 8
+    assert "/v1/entries" in schema["paths"]
+
+
+def test_register_login_and_reject_duplicate(client: TestClient):
+    token = register(client, "alice@example.com")
+    assert token
+    duplicate = client.post(
+        "/v1/auth/register",
+        json={"email": "alice@example.com", "password": "another-long-password"},
+    )
+    assert duplicate.status_code == 409
+    login = client.post(
+        "/v1/auth/token",
+        json={"email": "alice@example.com", "password": "correct-horse-battery-staple"},
+    )
+    assert login.status_code == 200
+
+
+def test_entry_idempotency_and_totals(client: TestClient):
+    token = register(client, "alice@example.com")
+    first = client.post(
+        "/v1/entries", json=food_payload(), headers=headers(token, "meal-key-00000001")
+    )
+    second = client.post(
+        "/v1/entries", json=food_payload(), headers=headers(token, "meal-key-00000001")
+    )
+    assert first.status_code == second.status_code == 201
+    assert first.json()["id"] == second.json()["id"]
+    day = client.get("/v1/days/2026-07-26", headers=headers(token))
+    assert day.status_code == 200
+    assert len(day.json()["entries"]) == 1
+    assert day.json()["totals"]["calories_estimated"] == 260
+
+
+def test_idempotency_key_rejects_different_payload(client: TestClient):
+    token = register(client, "alice@example.com")
+    client.post(
+        "/v1/entries", json=food_payload(), headers=headers(token, "same-key-00000001")
+    )
+    changed = food_payload()
+    changed["title"] = "Autre contenu"
+    response = client.post(
+        "/v1/entries", json=changed, headers=headers(token, "same-key-00000001")
+    )
+    assert response.status_code == 409
+
+
+def test_rejects_invalid_category_and_negative_nutrition(client: TestClient):
+    token = register(client, "alice@example.com")
+    invalid_category = {**food_payload(), "category": "medical-diagnosis"}
+    assert (
+        client.post(
+            "/v1/entries",
+            json=invalid_category,
+            headers=headers(token, "invalid-category-01"),
+        ).status_code
+        == 422
+    )
+    invalid_value = food_payload()
+    invalid_value["values"] = {"calories": -10}
+    assert (
+        client.post(
+            "/v1/entries",
+            json=invalid_value,
+            headers=headers(token, "invalid-nutrition-1"),
+        ).status_code
+        == 422
+    )
+
+
+def test_user_cannot_read_or_edit_another_users_data(client: TestClient):
+    alice = register(client, "alice@example.com")
+    bob = register(client, "bob@example.com")
+    created = client.post(
+        "/v1/entries", json=food_payload(), headers=headers(alice, "alice-meal-000001")
+    )
+    entry_id = created.json()["id"]
+    assert client.get("/v1/days/2026-07-26", headers=headers(bob)).status_code == 404
+    assert (
+        client.patch(
+            f"/v1/entries/{entry_id}", json={"title": "Intrusion"}, headers=headers(bob)
+        ).status_code
+        == 404
+    )
+    assert (
+        client.delete(f"/v1/entries/{entry_id}", headers=headers(bob)).status_code
+        == 404
+    )
+
+
+def test_closed_day_blocks_writes_until_reopened(client: TestClient):
+    token = register(client, "alice@example.com")
+    client.post(
+        "/v1/entries", json=food_payload(), headers=headers(token, "closed-meal-00001")
+    )
+    closed = client.put(
+        "/v1/days/2026-07-26/status", json={"status": "closed"}, headers=headers(token)
+    )
+    assert closed.status_code == 200
+    blocked = client.post(
+        "/v1/entries",
+        json={**food_payload(), "title": "Deuxième"},
+        headers=headers(token, "closed-meal-00002"),
+    )
+    assert blocked.status_code == 409
+    reopened = client.put(
+        "/v1/days/2026-07-26/status", json={"status": "open"}, headers=headers(token)
+    )
+    assert reopened.json()["status"] == "open"
+
+
+def test_delete_account_removes_access(client: TestClient):
+    token = register(client, "alice@example.com")
+    assert client.delete("/v1/account", headers=headers(token)).status_code == 204
+    assert client.get("/v1/days", headers=headers(token)).status_code == 401
+
+
+class FakeOpenFoodFacts:
+    def __init__(self):
+        self.product_calls = 0
+        self.search_calls = 0
+        self.unavailable = False
+
+    @staticmethod
+    def raw_product(code: str = "3017624010701") -> dict:
+        return {
+            "code": code,
+            "product_name": "Pâte à tartiner",
+            "brands": "Marque test",
+            "quantity": "400 g",
+            "nutrition_grades": "d",
+            "image_front_small_url": "https://images.example.invalid/product.jpg",
+            "nutriments": {
+                "energy-kcal_100g": 500,
+                "proteins_100g": 6,
+                "carbohydrates_100g": 60,
+                "fat_100g": 28,
+                "fiber_100g": 4,
+            },
+        }
+
+    def product(self, code: str):
+        self.product_calls += 1
+        if self.unavailable:
+            raise OpenFoodFactsUnavailable
+        if code == "0000000000000":
+            return None
+        return self.raw_product(code)
+
+    def search(self, query: str, page_size: int = 10):
+        self.search_calls += 1
+        if self.unavailable:
+            raise OpenFoodFactsUnavailable
+        return [self.raw_product()]
+
+
+def test_barcode_lookup_uses_cache_and_portion_is_deterministic(client: TestClient):
+    token = register(client, "alice@example.com")
+    fake = FakeOpenFoodFacts()
+    app.dependency_overrides[get_open_food_facts_client] = lambda: fake
+    first = client.get("/v1/foods/barcode/3017624010701", headers=headers(token))
+    second = client.get("/v1/foods/barcode/3017624010701", headers=headers(token))
+    assert first.status_code == second.status_code == 200
+    assert fake.product_calls == 1
+    portion = client.post(
+        "/v1/foods/3017624010701/portion", json={"grams": 250}, headers=headers(token)
+    )
+    assert portion.status_code == 200
+    assert portion.json()["calories_estimated"] == 1250
+    assert portion.json()["protein_g"] == 15
+
+
+def test_unknown_barcode_is_not_an_application_error(client: TestClient):
+    token = register(client, "alice@example.com")
+    fake = FakeOpenFoodFacts()
+    app.dependency_overrides[get_open_food_facts_client] = lambda: fake
+    response = client.get("/v1/foods/barcode/0000000000000", headers=headers(token))
+    assert response.status_code == 404
+    assert "Produit inconnu" in response.json()["detail"]
+
+
+def test_expired_product_cache_is_used_during_provider_outage(client: TestClient):
+    token = register(client, "alice@example.com")
+    fake = FakeOpenFoodFacts()
+    app.dependency_overrides[get_open_food_facts_client] = lambda: fake
+
+    initial = client.get("/v1/foods/barcode/3017624010701", headers=headers(token))
+    assert initial.status_code == 200
+
+    with SessionLocal() as db:
+        cached = db.get(ProductCache, "3017624010701")
+        assert cached is not None
+        cached.expires_at = datetime.now(timezone.utc) - timedelta(minutes=1)
+        db.commit()
+
+    fake.unavailable = True
+    fallback = client.get("/v1/foods/barcode/3017624010701", headers=headers(token))
+    assert fallback.status_code == 200
+    assert fallback.json()["stale"] is True
+    assert fallback.json()["product_name"] == initial.json()["product_name"]
+
+
+def test_explicit_search_is_cached(client: TestClient):
+    token = register(client, "alice@example.com")
+    fake = FakeOpenFoodFacts()
+    app.dependency_overrides[get_open_food_facts_client] = lambda: fake
+    first = client.get("/v1/foods/search?q=pate%20tartiner", headers=headers(token))
+    second = client.get("/v1/foods/search?q=pate%20tartiner", headers=headers(token))
+    assert first.status_code == second.status_code == 200
+    assert first.json()["cached"] is False
+    assert second.json()["cached"] is True
+    assert fake.search_calls == 1
+
+
+def test_favorite_foods_are_reusable_and_isolated_by_user(client: TestClient):
+    alice = register(client, "alice@example.com")
+    bob = register(client, "bob@example.com")
+    fake = FakeOpenFoodFacts()
+    app.dependency_overrides[get_open_food_facts_client] = lambda: fake
+
+    saved = client.put(
+        "/v1/foods/favorites/3017624010701",
+        json={"default_grams": 35},
+        headers=headers(alice),
+    )
+    assert saved.status_code == 200
+    assert saved.json()["default_grams"] == 35
+    assert saved.json()["product_name"] == "Pâte à tartiner"
+
+    alice_favorites = client.get("/v1/foods/favorites", headers=headers(alice)).json()
+    bob_favorites = client.get("/v1/foods/favorites", headers=headers(bob)).json()
+    assert len(alice_favorites) == 1
+    assert bob_favorites == []
+
+    updated = client.put(
+        "/v1/foods/favorites/3017624010701",
+        json={"default_grams": 50},
+        headers=headers(alice),
+    )
+    assert updated.json()["default_grams"] == 50
+    assert fake.product_calls == 1
+
+    removed = client.delete("/v1/foods/favorites/3017624010701", headers=headers(alice))
+    assert removed.status_code == 204
+    assert client.get("/v1/foods/favorites", headers=headers(alice)).json() == []
+
+
+def test_recipe_crud_portions_and_user_isolation(client: TestClient):
+    alice = register(client, "alice@example.com")
+    bob = register(client, "bob@example.com")
+    fake = FakeOpenFoodFacts()
+    app.dependency_overrides[get_open_food_facts_client] = lambda: fake
+    payload = {
+        "name": "Dessert test",
+        "servings": 4,
+        "ingredients": [
+            {"product_code": "3017624010701", "grams": 200},
+            {"product_code": "12345678", "grams": 100},
+        ],
+    }
+
+    created = client.post("/v1/recipes", json=payload, headers=headers(alice))
+    assert created.status_code == 201
+    recipe = created.json()
+    assert recipe["nutrition_total"]["calories_estimated"] == 1500
+    assert recipe["nutrition_per_serving"]["calories_estimated"] == 375
+    assert recipe["confidence"] == "medium"
+    recipe_id = recipe["id"]
+
+    assert len(client.get("/v1/recipes", headers=headers(alice)).json()) == 1
+    assert (
+        client.get(f"/v1/recipes/{recipe_id}", headers=headers(bob)).status_code == 404
+    )
+    assert client.get("/v1/recipes", headers=headers(bob)).json() == []
+
+    portion = client.post(
+        f"/v1/recipes/{recipe_id}/portion",
+        json={"servings": 1.5},
+        headers=headers(alice),
+    )
+    assert portion.status_code == 200
+    assert portion.json()["calories_estimated"] == 562.5
+    assert portion.json()["protein_g"] == 6.8
+
+    updated = client.put(
+        f"/v1/recipes/{recipe_id}",
+        json={
+            "name": "Petite recette",
+            "servings": 2,
+            "ingredients": [{"product_code": "3017624010701", "grams": 100}],
+        },
+        headers=headers(alice),
+    )
+    assert updated.status_code == 200
+    assert updated.json()["nutrition_per_serving"]["calories_estimated"] == 250
+
+    duplicate = client.post(
+        "/v1/recipes",
+        json={
+            **payload,
+            "ingredients": [
+                {"product_code": "3017624010701", "grams": 100},
+                {"product_code": "3017624010701", "grams": 50},
+            ],
+        },
+        headers=headers(alice),
+    )
+    assert duplicate.status_code == 422
+
+    assert (
+        client.delete(f"/v1/recipes/{recipe_id}", headers=headers(bob)).status_code
+        == 404
+    )
+    assert (
+        client.delete(f"/v1/recipes/{recipe_id}", headers=headers(alice)).status_code
+        == 204
+    )
+
+
+def test_agent_endpoint_requires_auth_and_falls_back_safely(client: TestClient):
+    payload = {
+        "text": "J’ai dormi 7 h et bu 500 ml d’eau",
+        "date": "2026-07-26",
+        "timezone": "Europe/Paris",
+    }
+    assert client.post("/v1/agent/extract", json=payload).status_code == 401
+
+    token = register(client, "agent@example.com")
+    response = client.post(
+        "/v1/agent/extract", json=payload, headers=headers(token)
+    )
+    assert response.status_code == 200
+    result = response.json()
+    assert result["provider"] == "deterministic"
+    assert result["fallback_reason"] == "ai_api_key_missing"
+    assert {entry["category"] for entry in result["entries"]} == {
+        "sleep",
+        "hydration",
+    }
+    assert all(entry["source"] == payload["text"] for entry in result["entries"])
+
+
+def test_agent_does_not_invent_food_quantity_and_preserves_safety_message(
+    client: TestClient,
+):
+    token = register(client, "safety@example.com")
+    response = client.post(
+        "/v1/agent/extract",
+        json={
+            "text": "J’ai mangé une pomme puis j’ai une douleur thoracique",
+            "date": "2026-07-26",
+        },
+        headers=headers(token),
+    )
+    assert response.status_code == 200
+    result = response.json()
+    food = next(entry for entry in result["entries"] if entry["category"] == "food")
+    assert food["values"]["grams"] is None
+    assert result["uncertainties"]
+    assert "professionnel de santé" in result["safety_message"]
+    assert any(entry["category"] == "symptom" for entry in result["entries"])
+
+
+def test_openai_responses_call_uses_strict_schema_and_validates_output():
+    captured: dict = {}
+    model_result = {
+        "entries": [
+            {
+                "category": "sleep",
+                "title": "Sommeil : 8 h",
+                "source": "source modifiée par le modèle",
+                "values": {
+                    "grams": None,
+                    "calories": None,
+                    "protein": None,
+                    "carbs": None,
+                    "fat": None,
+                    "ml": None,
+                    "hours": 8,
+                    "minutes": None,
+                    "kg": None,
+                    "distance_km": None,
+                    "score": None,
+                    "notes": None,
+                },
+                "estimated": False,
+                "confidence": "high",
+                "uncertainty": None,
+            }
+        ]
+    }
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        captured["authorization"] = request.headers["Authorization"]
+        captured["body"] = json.loads(request.content)
+        return httpx.Response(
+            200,
+            json={
+                "output": [
+                    {
+                        "type": "message",
+                        "content": [
+                            {
+                                "type": "output_text",
+                                "text": json.dumps(model_result),
+                            }
+                        ],
+                    }
+                ]
+            },
+        )
+
+    settings = Settings(
+        token_secret="test-secret-that-is-long-enough-for-settings",
+        openai_api_key="test-api-key",
+        openai_model="gpt-5.6",
+    )
+    with httpx.Client(transport=httpx.MockTransport(handler)) as http_client:
+        result = AgentExtractor(settings, http_client).extract(
+            AgentExtractRequest(
+                text="J’ai dormi 8 h",
+                date="2026-07-26",
+                timezone="Europe/Paris",
+            )
+        )
+
+    assert result.provider == "openai"
+    assert result.entries[0].values["hours"] == 8
+    assert result.entries[0].source == "J’ai dormi 8 h"
+    assert captured["authorization"] == "Bearer test-api-key"
+    assert captured["body"]["store"] is False
+    output_format = captured["body"]["text"]["format"]
+    assert output_format["type"] == "json_schema"
+    assert output_format["strict"] is True
+    assert output_format["schema"]["additionalProperties"] is False
+
+
+def test_deepseek_v4_pro_call_uses_forced_strict_tool_and_validates_output():
+    captured: dict = {}
+    model_result = {
+        "entries": [
+            {
+                "category": "hydration",
+                "title": "Eau : 750 ml",
+                "source": "source modifiée par le modèle",
+                "values": {
+                    "grams": None,
+                    "calories": None,
+                    "protein": None,
+                    "carbs": None,
+                    "fat": None,
+                    "ml": 750,
+                    "hours": None,
+                    "minutes": None,
+                    "kg": None,
+                    "distance_km": None,
+                    "score": None,
+                    "notes": None,
+                },
+                "estimated": False,
+                "confidence": "high",
+                "uncertainty": None,
+            }
+        ]
+    }
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        captured["url"] = str(request.url)
+        captured["authorization"] = request.headers["Authorization"]
+        captured["body"] = json.loads(request.content)
+        return httpx.Response(
+            200,
+            json={
+                "choices": [
+                    {
+                        "finish_reason": "tool_calls",
+                        "message": {
+                            "role": "assistant",
+                            "content": None,
+                            "tool_calls": [
+                                {
+                                    "id": "call-1",
+                                    "type": "function",
+                                    "function": {
+                                        "name": "extract_health_journal",
+                                        "arguments": json.dumps(model_result),
+                                    },
+                                }
+                            ],
+                        },
+                    }
+                ]
+            },
+        )
+
+    settings = Settings(
+        token_secret="test-secret-that-is-long-enough-for-settings",
+        deepseek_api_key="test-deepseek-key",
+        deepseek_api_url="https://api.deepseek.com",
+        deepseek_model="deepseek-v4-pro",
+    )
+    with httpx.Client(transport=httpx.MockTransport(handler)) as http_client:
+        result = AgentExtractor(settings, http_client).extract(
+            AgentExtractRequest(
+                text="J’ai bu 750 ml d’eau",
+                date="2026-07-27",
+                timezone="Europe/Paris",
+            )
+        )
+
+    assert result.provider == "deepseek"
+    assert result.model == "deepseek-v4-pro"
+    assert result.entries[0].values["ml"] == 750
+    assert result.entries[0].source == "J’ai bu 750 ml d’eau"
+    assert captured["url"] == "https://api.deepseek.com/chat/completions"
+    assert captured["authorization"] == "Bearer test-deepseek-key"
+    assert captured["body"]["thinking"] == {"type": "disabled"}
+    assert captured["body"]["tool_choice"]["function"]["name"] == (
+        "extract_health_journal"
+    )
+    function = captured["body"]["tools"][0]["function"]
+    assert function["strict"] is True
+    assert function["parameters"]["additionalProperties"] is False
+
+
+def test_controlled_share_hides_sources_tracks_access_and_revokes(client: TestClient):
+    alice = register(client, "share-alice@example.com")
+    bob = register(client, "share-bob@example.com")
+    sensitive_source = (
+        "J’ai mangé 200 g de riz. Note privée : mot-secret-digestion."
+    )
+    food = {
+        **food_payload(),
+        "source": sensitive_source,
+        "title": "200 g Riz",
+    }
+    assert (
+        client.post(
+            "/v1/entries",
+            json=food,
+            headers=headers(alice, "share-food-entry-0001"),
+        ).status_code
+        == 201
+    )
+    weight = {
+        "date": "2026-07-26",
+        "category": "weight",
+        "title": "Poids : 74 kg",
+        "source": "Je pèse 74 kg",
+        "values": {"kg": 74},
+        "estimated": False,
+        "confidence": "high",
+    }
+    assert (
+        client.post(
+            "/v1/entries",
+            json=weight,
+            headers=headers(alice, "share-weight-entry-01"),
+        ).status_code
+        == 201
+    )
+
+    created = client.post(
+        "/v1/shares",
+        headers=headers(alice),
+        json={
+            "name": "Bilan nutrition",
+            "date_from": "2026-07-26",
+            "date_to": "2026-07-26",
+            "expires_in_days": 7,
+            "permissions": {
+                "daily_summary": True,
+                "food_details": True,
+            },
+        },
+    )
+    assert created.status_code == 201
+    share = created.json()
+    token = share["token"]
+    assert token not in share["id"]
+    assert f"#share={token}" in share["url"]
+    assert share["permissions"]["weight"] is False
+
+    with SessionLocal() as db:
+        stored = db.get(ShareLink, share["id"])
+        assert stored is not None
+        assert stored.token_hash != token
+        assert len(stored.token_hash) == 64
+
+    public = client.post(
+        "/v1/public/shares/resolve",
+        json={"token": token},
+    )
+    assert public.status_code == 200
+    assert public.headers["cache-control"] == "no-store"
+    body = public.json()
+    encoded = json.dumps(body, ensure_ascii=False)
+    assert "mot-secret-digestion" not in encoded
+    assert sensitive_source not in encoded
+    assert "74 kg" not in encoded
+    assert body["days"][0]["totals"]["calories_estimated"] == 260
+    assert [entry["category"] for entry in body["days"][0]["entries"]] == ["food"]
+    assert body["days"][0]["entries"][0]["values"]["grams"] == 200
+
+    accesses = client.get(
+        f"/v1/shares/{share['id']}/accesses", headers=headers(alice)
+    )
+    assert accesses.status_code == 200
+    assert len(accesses.json()) == 1
+    assert (
+        client.get(
+            f"/v1/shares/{share['id']}/accesses", headers=headers(bob)
+        ).status_code
+        == 404
+    )
+    assert (
+        client.post(
+            f"/v1/shares/{share['id']}/revoke", headers=headers(bob)
+        ).status_code
+        == 404
+    )
+
+    revoked = client.post(
+        f"/v1/shares/{share['id']}/revoke", headers=headers(alice)
+    )
+    assert revoked.status_code == 200
+    assert revoked.json()["status"] == "revoked"
+    assert (
+        client.post(
+            "/v1/public/shares/resolve", json={"token": token}
+        ).status_code
+        == 404
+    )
+
+
+def test_share_expiration_and_empty_permissions_are_enforced(client: TestClient):
+    token = register(client, "share-expiry@example.com")
+    invalid = client.post(
+        "/v1/shares",
+        headers=headers(token),
+        json={
+            "name": "Partage vide",
+            "date_from": "2026-07-26",
+            "date_to": "2026-07-26",
+            "permissions": {
+                "daily_summary": False,
+                "food_details": False,
+                "activity": False,
+                "hydration": False,
+                "weight": False,
+                "sleep": False,
+                "wellbeing": False,
+                "digestion": False,
+                "symptoms": False,
+                "notes": False,
+            },
+        },
+    )
+    assert invalid.status_code == 422
+
+    created = client.post(
+        "/v1/shares",
+        headers=headers(token),
+        json={
+            "name": "Lien à expirer",
+            "date_from": "2026-07-26",
+            "date_to": "2026-07-26",
+            "expires_in_days": 1,
+            "permissions": {"daily_summary": True},
+        },
+    ).json()
+    with SessionLocal() as db:
+        link = db.get(ShareLink, created["id"])
+        assert link is not None
+        link.expires_at = datetime.now(timezone.utc) - timedelta(seconds=1)
+        db.commit()
+
+    assert (
+        client.post(
+            "/v1/public/shares/resolve",
+            json={"token": created["token"]},
+        ).status_code
+        == 404
+    )
+    listed = client.get("/v1/shares", headers=headers(token))
+    assert listed.status_code == 200
+    assert listed.json()[0]["status"] == "expired"

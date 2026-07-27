@@ -1,0 +1,374 @@
+import json
+import math
+from datetime import date, datetime
+from typing import Any, Literal
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+
+
+class RegisterRequest(BaseModel):
+    email: str = Field(min_length=3, max_length=320)
+    password: str = Field(min_length=12, max_length=200)
+    consent_scope: str = "health-journal-storage"
+    policy_version: str = "1.0"
+
+    @field_validator("email")
+    @classmethod
+    def validate_email(cls, value: str) -> str:
+        normalized = value.strip().lower()
+        if normalized.count("@") != 1 or "." not in normalized.rsplit("@", 1)[1]:
+            raise ValueError("Adresse e-mail invalide")
+        return normalized
+
+
+class LoginRequest(BaseModel):
+    email: str
+    password: str
+
+
+class TokenResponse(BaseModel):
+    access_token: str
+    token_type: Literal["bearer"] = "bearer"
+    expires_in: int
+
+
+class EntryCreate(BaseModel):
+    date: date
+    timezone: str = Field(default="Europe/Paris", max_length=64)
+    category: Literal[
+        "food",
+        "activity",
+        "sleep",
+        "weight",
+        "hydration",
+        "digestion",
+        "wellbeing",
+        "symptom",
+        "note",
+    ]
+    title: str = Field(min_length=1, max_length=500)
+    source: str = Field(min_length=1, max_length=10_000)
+    values: dict[str, Any] = Field(default_factory=dict)
+    estimated: bool = False
+    confidence: str | None = Field(default=None, max_length=32)
+
+    @field_validator("timezone")
+    @classmethod
+    def validate_timezone(cls, value: str) -> str:
+        try:
+            ZoneInfo(value)
+        except ZoneInfoNotFoundError:
+            raise ValueError("Fuseau horaire inconnu") from None
+        return value
+
+    @field_validator("values")
+    @classmethod
+    def validate_values(cls, value: dict[str, Any]) -> dict[str, Any]:
+        encoded = json.dumps(value, allow_nan=False)
+        if len(encoded.encode()) > 100_000:
+            raise ValueError("Données extraites trop volumineuses")
+        for key in (
+            "grams",
+            "calories",
+            "protein",
+            "carbs",
+            "fat",
+            "ml",
+            "hours",
+            "minutes",
+            "kg",
+        ):
+            item = value.get(key)
+            if item is not None and (
+                not isinstance(item, (int, float))
+                or isinstance(item, bool)
+                or not math.isfinite(item)
+                or item < 0
+            ):
+                raise ValueError(f"Valeur invalide pour {key}")
+        return value
+
+
+class EntryUpdate(BaseModel):
+    title: str | None = Field(default=None, min_length=1, max_length=500)
+    source: str | None = Field(default=None, min_length=1, max_length=10_000)
+    values: dict[str, Any] | None = None
+    estimated: bool | None = None
+    confidence: str | None = Field(default=None, max_length=32)
+
+    @field_validator("values")
+    @classmethod
+    def validate_values(cls, value: dict[str, Any] | None) -> dict[str, Any] | None:
+        if value is not None:
+            EntryCreate.validate_values(value)
+        return value
+
+
+class EntryResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: str
+    category: str
+    title: str
+    source: str
+    values: dict[str, Any]
+    estimated: bool
+    confidence: str | None
+    created_at: datetime
+    updated_at: datetime
+
+
+class DailyTotals(BaseModel):
+    calories_estimated: float = 0
+    protein_g: float = 0
+    carbohydrates_g: float = 0
+    fat_g: float = 0
+    water_ml: float = 0
+
+
+class DayResponse(BaseModel):
+    id: str
+    date: date
+    timezone: str
+    status: Literal["open", "closed"]
+    entries: list[EntryResponse]
+    totals: DailyTotals
+    created_at: datetime
+    updated_at: datetime
+
+
+class DayStatusUpdate(BaseModel):
+    status: Literal["open", "closed"]
+
+
+class ProductResponse(BaseModel):
+    code: str
+    product_name: str
+    brands: str | None = None
+    quantity: str | None = None
+    image_url: str | None = None
+    nutrition_grade: str | None = None
+    calories_100g: float | None = None
+    protein_100g: float | None = None
+    carbohydrates_100g: float | None = None
+    fat_100g: float | None = None
+    fiber_100g: float | None = None
+    data_quality: Literal["complete", "partial", "missing"]
+    source: str = "Open Food Facts"
+    stale: bool = False
+
+
+class ProductSearchResponse(BaseModel):
+    query: str
+    products: list[ProductResponse]
+    source: str = "Open Food Facts"
+    cached: bool = False
+
+
+class PortionRequest(BaseModel):
+    grams: float = Field(gt=0, le=10_000)
+
+
+class PortionResponse(BaseModel):
+    code: str
+    product_name: str
+    grams: float
+    calories_estimated: float | None
+    protein_g: float | None
+    carbohydrates_g: float | None
+    fat_g: float | None
+    fiber_g: float | None
+    confidence: Literal["medium", "low"]
+    source: str = "Open Food Facts"
+
+
+class FavoriteFoodRequest(BaseModel):
+    default_grams: float = Field(default=100, gt=0, le=10_000)
+
+
+class FavoriteFoodResponse(ProductResponse):
+    default_grams: float
+    favorited_at: datetime
+
+
+class RecipeIngredientRequest(BaseModel):
+    product_code: str = Field(pattern=r"^\d{8,14}$")
+    grams: float = Field(gt=0, le=100_000)
+
+
+class RecipeWrite(BaseModel):
+    name: str = Field(min_length=1, max_length=200)
+    servings: int = Field(ge=1, le=100)
+    ingredients: list[RecipeIngredientRequest] = Field(min_length=1, max_length=50)
+
+    @field_validator("ingredients")
+    @classmethod
+    def unique_products(
+        cls, value: list[RecipeIngredientRequest]
+    ) -> list[RecipeIngredientRequest]:
+        codes = [ingredient.product_code for ingredient in value]
+        if len(codes) != len(set(codes)):
+            raise ValueError(
+                "Un produit ne peut apparaître qu'une fois dans une recette"
+            )
+        return value
+
+
+class RecipeIngredientResponse(BaseModel):
+    product_code: str
+    product_name: str
+    brands: str | None
+    grams: float
+
+
+class RecipeNutrition(BaseModel):
+    calories_estimated: float | None
+    protein_g: float | None
+    carbohydrates_g: float | None
+    fat_g: float | None
+    fiber_g: float | None
+
+
+class RecipeResponse(BaseModel):
+    id: str
+    name: str
+    servings: int
+    ingredients: list[RecipeIngredientResponse]
+    nutrition_total: RecipeNutrition
+    nutrition_per_serving: RecipeNutrition
+    confidence: Literal["medium", "low"]
+    created_at: datetime
+    updated_at: datetime
+
+
+class RecipePortionRequest(BaseModel):
+    servings: float = Field(gt=0, le=100)
+
+
+class RecipePortionResponse(BaseModel):
+    recipe_id: str
+    recipe_name: str
+    servings: float
+    calories_estimated: float | None
+    protein_g: float | None
+    carbohydrates_g: float | None
+    fat_g: float | None
+    fiber_g: float | None
+    confidence: Literal["medium", "low"]
+
+
+class AgentExtractRequest(BaseModel):
+    text: str = Field(min_length=1, max_length=5_000)
+    date: date
+    timezone: str = Field(default="Europe/Paris", max_length=64)
+
+    @field_validator("text")
+    @classmethod
+    def normalize_text(cls, value: str) -> str:
+        normalized = value.strip()
+        if not normalized:
+            raise ValueError("La saisie ne peut pas être vide")
+        return normalized
+
+    @field_validator("timezone")
+    @classmethod
+    def validate_agent_timezone(cls, value: str) -> str:
+        return EntryCreate.validate_timezone(value)
+
+
+class AgentExtractResponse(BaseModel):
+    entries: list[EntryCreate] = Field(max_length=8)
+    uncertainties: list[str] = Field(default_factory=list, max_length=8)
+    safety_message: str | None = None
+    provider: Literal["openai", "deepseek", "deterministic"]
+    model: str | None = None
+    fallback_reason: str | None = None
+
+
+class SharePermissions(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    daily_summary: bool = True
+    food_details: bool = False
+    activity: bool = False
+    hydration: bool = False
+    weight: bool = False
+    sleep: bool = False
+    wellbeing: bool = False
+    digestion: bool = False
+    symptoms: bool = False
+    notes: bool = False
+
+    @model_validator(mode="after")
+    def at_least_one_scope(self) -> "SharePermissions":
+        if not any(self.model_dump().values()):
+            raise ValueError("Le lien doit autoriser au moins une information")
+        return self
+
+
+class ShareCreate(BaseModel):
+    name: str = Field(min_length=1, max_length=200)
+    date_from: date
+    date_to: date
+    expires_in_days: int = Field(default=7, ge=1, le=90)
+    permissions: SharePermissions
+
+    @model_validator(mode="after")
+    def validate_period(self) -> "ShareCreate":
+        if self.date_to < self.date_from:
+            raise ValueError("La date de fin précède la date de début")
+        if (self.date_to - self.date_from).days > 366:
+            raise ValueError("La période de partage est limitée à un an")
+        return self
+
+
+class ShareLinkResponse(BaseModel):
+    id: str
+    name: str
+    date_from: date
+    date_to: date
+    permissions: SharePermissions
+    status: Literal["active", "expired", "revoked"]
+    expires_at: datetime
+    revoked_at: datetime | None
+    last_accessed_at: datetime | None
+    access_count: int
+    created_at: datetime
+
+
+class ShareLinkCreateResponse(ShareLinkResponse):
+    token: str
+    url: str
+
+
+class ShareAccessResponse(BaseModel):
+    id: str
+    accessed_at: datetime
+
+
+class PublicShareRequest(BaseModel):
+    token: str = Field(min_length=32, max_length=200)
+
+
+class PublicShareEntry(BaseModel):
+    category: str
+    title: str
+    values: dict[str, Any]
+    estimated: bool
+    confidence: str | None
+
+
+class PublicShareDay(BaseModel):
+    date: date
+    totals: DailyTotals | None
+    entries: list[PublicShareEntry]
+
+
+class PublicShareResponse(BaseModel):
+    name: str
+    date_from: date
+    date_to: date
+    permissions: SharePermissions
+    expires_at: datetime
+    days: list[PublicShareDay]
+    disclaimer: str

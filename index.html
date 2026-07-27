@@ -1,0 +1,193 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#f7f4ed"><meta name="referrer" content="no-referrer">
+  <title>Clair — Journal santé privé</title><link rel="manifest" href="manifest.webmanifest"><link rel="stylesheet" href="styles.css"><link rel="stylesheet" href="share.css">
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="#"><span class="brand-mark">C</span>Clair</a>
+    <nav><button class="nav-link active" data-view="journal">Journal</button><button class="nav-link" data-view="trends">Tendances</button><button class="nav-link" data-view="privacy">Confidentialité</button></nav>
+    <div class="header-actions"><span id="storageMode" class="private-pill"><span></span> Privé sur cet appareil</span><button id="accountBtn" class="button ghost">Se connecter</button><button id="installBtn" class="button ghost" hidden>Installer</button></div>
+  </header>
+  <main>
+    <section id="journalView" class="view">
+      <div class="hero">
+        <div><p class="eyebrow">MON JOURNAL</p><h1>Bonjour. Comment<br>s’est passée ta journée&nbsp;?</h1><p class="lead">Écris naturellement. Clair organise tes repas, ton sommeil, ton activité et tes sensations.</p></div>
+        <div class="date-control"><button id="previousDay" aria-label="Jour précédent">←</button><input id="entryDate" type="date"><button id="nextDay" aria-label="Jour suivant">→</button></div>
+      </div>
+      <div class="journal-grid">
+        <div class="main-column">
+          <section class="capture-card">
+            <div class="capture-head"><span class="spark">✦</span><div><strong>Ajouter à ma journée</strong><small>Plusieurs informations peuvent être saisies à la fois.</small></div></div>
+            <textarea id="naturalEntry" rows="5" placeholder="Ex. J’ai mangé 3 œufs et 200 g de riz. J’ai dormi 7 h et fait 45 min de course…"></textarea>
+            <div class="capture-footer">
+              <div class="quick-chips"><button data-prompt="J’ai mangé ">＋ Repas</button><button id="productLookupBtn">⌕ Produit</button><button id="recipeBtn">☷ Recettes</button><button data-prompt="J’ai fait ">＋ Activité</button><button data-prompt="J’ai dormi ">＋ Sommeil</button><button data-prompt="Je pèse ">＋ Poids</button></div>
+              <button id="analyzeBtn" class="button primary">Ajouter <span>→</span></button>
+            </div><p id="parserNotice" class="notice" role="status"></p><div id="healthWarning" class="health-warning hidden" role="alert"></div>
+          </section>
+          <section class="section">
+            <div class="section-title"><div><p class="eyebrow">AUJOURD’HUI</p><h2>Ce qui est enregistré</h2></div><span id="entryCount" class="count">0 entrée</span></div>
+            <div id="timeline" class="timeline"></div>
+          </section>
+        </div>
+        <aside>
+          <section class="summary-card">
+            <div class="summary-head"><div><p id="summaryEyebrow" class="eyebrow">BILAN PROVISOIRE</p><h2>Vue d’ensemble</h2></div><button id="toggleDayStatus" class="status-dot">En cours</button></div>
+            <div class="macro-main"><span>Énergie estimée</span><strong id="totalCalories">0</strong><em>kcal</em></div>
+            <div class="macro-grid"><div><span>Protéines</span><strong id="totalProtein">0 g</strong></div><div><span>Glucides</span><strong id="totalCarbs">0 g</strong></div><div><span>Lipides</span><strong id="totalFat">0 g</strong></div></div>
+            <div id="daySignals" class="signals"></div><button id="openSummaryBtn" class="button outline">Voir le bilan complet</button>
+          </section>
+          <section class="privacy-note"><span>⌁</span><div><strong>Tes données restent privées</strong><p>Stockées uniquement dans ce navigateur. Rien n’est partagé sans ton action.</p></div></section>
+        </aside>
+      </div>
+    </section>
+    <section id="trendsView" class="view hidden page"><p class="eyebrow">TENDANCES</p><h1>Prendre du recul.</h1><p class="lead">Des tendances prudentes apparaissent seulement quand plusieurs jours sont renseignés.</p><div id="trendCards" class="trend-grid"></div></section>
+    <section id="privacyView" class="view hidden page">
+      <p class="eyebrow">CONFIDENTIALITÉ</p><h1>Tu gardes le contrôle.</h1><p class="lead">Le journal reste local par défaut. Un compte et la synchronisation ne sont activés qu’à ta demande.</p>
+      <div class="privacy-grid"><article><span>01</span><h2>Local par défaut</h2><p>Le journal est conservé dans le stockage de ce navigateur.</p></article><article><span>02</span><h2>Partage explicite</h2><p>Le bilan n’est partagé que lorsque tu le demandes.</p></article><article><span>03</span><h2>Suppression simple</h2><p>Une entrée ou l’intégralité du journal peut être supprimée.</p></article></div>
+      <div class="data-actions"><button id="exportBtn" class="button outline">Exporter mes données</button><label class="button outline">Importer un export<input id="importInput" type="file" accept="application/json" hidden></label><button id="deleteAllBtn" class="button danger">Supprimer les données locales</button></div>
+      <section class="sync-panel">
+        <p class="eyebrow">SYNCHRONISATION CHIFFRÉE EN TRANSIT</p>
+        <h2 id="syncTitle">Aucun compte connecté</h2>
+        <p id="syncDescription">La connexion seule n’envoie aucune donnée. La migration vers le serveur demande une action séparée.</p>
+        <div class="sync-status"><span id="syncIndicator"></span><strong id="syncStatus">Stockage local uniquement</strong></div>
+        <div class="data-actions"><button id="syncNowBtn" class="button primary" disabled>Activer et synchroniser</button><button id="disableSyncBtn" class="button outline hidden">Désactiver la synchronisation</button><button id="logoutBtn" class="button outline hidden">Se déconnecter</button><button id="deleteAccountBtn" class="button danger hidden">Supprimer le compte distant</button></div>
+      </section>
+      <section class="sync-panel share-management">
+        <p class="eyebrow">LIENS DE PARTAGE</p>
+        <h2>Accès temporaires et révocables</h2>
+        <p>Le jeton secret n’est affiché qu’à la création. Tu peux ensuite consulter les accès ou révoquer immédiatement le lien.</p>
+        <button id="refreshShareLinksBtn" class="button outline">Actualiser les liens</button>
+        <div id="shareLinksList" class="share-links-list">Connecte-toi pour gérer les liens.</div>
+      </section>
+    </section>
+  </main>
+  <dialog id="summaryDialog">
+    <button id="closeSummary" class="dialog-close">×</button><p class="eyebrow">BILAN QUOTIDIEN</p><pre id="summaryText"></pre>
+    <fieldset class="share-options">
+      <legend>Inclure dans la version copiée ou partagée</legend>
+      <label><input id="shareFoodDetails" type="checkbox"> Alimentation détaillée</label>
+      <label><input id="shareActivity" type="checkbox"> Activité</label>
+      <label><input id="shareHydration" type="checkbox"> Hydratation</label>
+      <label><input id="shareSleep" type="checkbox"> Sommeil</label>
+      <label><input id="shareWeight" type="checkbox"> Poids</label>
+      <label><input id="shareWellbeing" type="checkbox"> Bien-être</label>
+      <label><input id="shareDigestion" type="checkbox"> Digestion</label>
+      <label><input id="shareSymptoms" type="checkbox"> Symptômes</label>
+      <label><input id="shareNotes" type="checkbox"> Notes libres</label>
+    </fieldset>
+    <p class="share-help">Ces informations privées sont exclues par défaut.</p>
+    <div class="dialog-actions"><button id="copySummaryBtn" class="button outline">Copier la version autorisée</button><button id="shareSummaryBtn" class="button primary">Partager</button></div>
+    <section id="secureSharePanel" class="secure-share-panel">
+      <h3>Créer un lien sécurisé</h3>
+      <p>Le bilan nutritionnel est inclus. Les catégories cochées ci-dessus sont les seules informations détaillées autorisées.</p>
+      <div class="secure-share-fields">
+        <label>Nom du lien<input id="shareLinkName" maxlength="200" value="Bilan santé"></label>
+        <label>Expiration<select id="shareExpiryDays"><option value="1">1 jour</option><option value="7" selected>7 jours</option><option value="30">30 jours</option><option value="90">90 jours</option></select></label>
+      </div>
+      <p id="shareLinkError" class="notice"></p>
+      <button id="createShareLinkBtn" class="button primary">Créer et partager le lien</button>
+      <div id="shareLinkResult" class="share-link-result hidden">
+        <label>Lien affiché une seule fois<input id="shareLinkOutput" readonly></label>
+        <button id="copyShareLinkBtn" class="button outline">Copier le lien</button>
+      </div>
+    </section>
+  </dialog>
+  <dialog id="publicShareDialog" class="public-share-dialog">
+    <button id="closePublicShare" class="dialog-close" aria-label="Fermer">×</button>
+    <p class="eyebrow">PARTAGE SÉCURISÉ CLAIR</p>
+    <h2 id="publicShareTitle">Chargement du bilan…</h2>
+    <p id="publicSharePeriod" class="share-help"></p>
+    <pre id="publicShareContent">Vérification du lien…</pre>
+    <p id="publicShareDisclaimer" class="share-help"></p>
+  </dialog>
+  <dialog id="consentDialog" class="consent-dialog">
+    <div class="consent-symbol">⌁</div>
+    <p class="eyebrow">AVANT DE COMMENCER</p>
+    <h2>Tes informations de santé sont sensibles.</h2>
+    <p>Clair les conserve d’abord uniquement dans ce navigateur. Elles ne sont envoyées au serveur, à l’agent configuré ou à un destinataire que si tu actives explicitement la synchronisation, l’analyse distante ou un partage.</p>
+    <ul><li>Tu peux exporter ou supprimer tes données à tout moment.</li><li>Aucun partage n’est effectué automatiquement.</li><li>Ce prototype ne remplace pas un professionnel de santé.</li></ul>
+    <label class="consent-check"><input id="localConsent" type="checkbox"> J’accepte le stockage local de mes informations sur cet appareil.</label>
+    <button id="acceptConsent" class="button primary" disabled>Continuer</button>
+  </dialog>
+  <dialog id="editDialog" class="edit-dialog">
+    <button id="closeEdit" class="dialog-close" aria-label="Fermer">×</button>
+    <p class="eyebrow">MODIFIER L’ENTRÉE</p>
+    <label>Titre<input id="editTitle" maxlength="500"></label>
+    <label>Texte déclaré<textarea id="editSource" rows="3" maxlength="10000"></textarea></label>
+    <div id="editFoodFields" class="edit-fields hidden">
+      <label>Quantité (g)<input id="editGrams" type="number" min="0" step="1"></label>
+      <label>Calories estimées<input id="editCalories" type="number" min="0" step="1"></label>
+      <label>Protéines (g)<input id="editProtein" type="number" min="0" step=".1"></label>
+      <label>Glucides (g)<input id="editCarbs" type="number" min="0" step=".1"></label>
+      <label>Lipides (g)<input id="editFat" type="number" min="0" step=".1"></label>
+    </div>
+    <div id="editMetricField" class="hidden"><label><span id="editMetricLabel">Valeur</span><input id="editMetric" type="number" min="0" step=".1"></label></div>
+    <div class="dialog-actions"><button id="cancelEdit" class="button outline">Annuler</button><button id="saveEdit" class="button primary">Enregistrer la correction</button></div>
+  </dialog>
+  <dialog id="authDialog" class="auth-dialog">
+    <button id="closeAuth" class="dialog-close" aria-label="Fermer">×</button>
+    <p class="eyebrow">COMPTE CLAIR</p><h2>Retrouver son journal.</h2>
+    <p>La création d’un compte n’active pas automatiquement la synchronisation des données déjà présentes.</p>
+    <label>Adresse e-mail<input id="authEmail" type="email" autocomplete="email" maxlength="320"></label>
+    <label>Mot de passe<input id="authPassword" type="password" autocomplete="current-password" minlength="12" maxlength="200"></label>
+    <p id="authError" class="notice" role="alert"></p>
+    <div class="dialog-actions"><button id="registerBtn" class="button outline">Créer un compte</button><button id="loginBtn" class="button primary">Se connecter</button></div>
+  </dialog>
+  <dialog id="productDialog" class="product-dialog">
+    <button id="closeProduct" class="dialog-close" aria-label="Fermer">×</button>
+    <p class="eyebrow">BASE ALIMENTAIRE</p><h2>Rechercher un produit.</h2>
+    <p>Saisis un code-barres, scanne-le avec la caméra ou lance une recherche explicite. Clair n’interroge jamais Open Food Facts à chaque frappe.</p>
+    <div class="scanner-actions">
+      <button id="startScannerBtn" class="button outline" type="button">Scanner avec la caméra</button>
+      <label id="captureBarcodeLabel" class="button outline capture-button">Photographier le code-barres<input id="barcodePhotoInput" type="file" accept="image/*" capture="environment" hidden></label>
+      <small id="scannerAvailability">La caméra reste sur cet appareil et aucune image n’est conservée.</small>
+    </div>
+    <section id="barcodeScannerPanel" class="barcode-scanner hidden" aria-label="Scanner un code-barres">
+      <div class="scanner-viewport">
+        <video id="barcodeVideo" autoplay muted playsinline aria-label="Aperçu de la caméra"></video>
+        <div class="scanner-guide" aria-hidden="true"></div>
+      </div>
+      <p id="scannerStatus" role="status">Place le code-barres dans le cadre.</p>
+      <button id="stopScannerBtn" class="button outline" type="button">Arrêter la caméra</button>
+    </section>
+    <section class="favorite-foods-panel" aria-labelledby="favoriteFoodsTitle">
+      <div class="favorite-foods-head"><h3 id="favoriteFoodsTitle">Mes produits favoris</h3><small>Synchronisés avec ton compte</small></div>
+      <div id="favoriteProducts" class="favorite-products"></div>
+    </section>
+    <div class="product-search"><input id="productQuery" placeholder="Code-barres, nom ou marque" maxlength="100"><button id="searchProductBtn" class="button primary">Rechercher</button></div>
+    <p id="productError" class="notice" role="alert"></p><div id="productResults" class="product-results"></div>
+    <section id="portionPanel" class="portion-panel hidden">
+      <h3 id="selectedProductName"></h3><p id="selectedProductMeta"></p>
+      <label>Quantité consommée (g)<input id="productGrams" type="number" min="1" max="10000" step="1" value="100"></label>
+      <div class="portion-actions"><button id="addProductBtn" class="button primary">Ajouter au journal</button><button id="saveFavoriteBtn" class="button outline">☆ Enregistrer comme favori</button><button id="removeFavoriteBtn" class="button ghost hidden">Retirer des favoris</button></div>
+    </section>
+    <p class="product-attribution">Données : Open Food Facts. Les valeurs peuvent être incomplètes ou erronées et restent présentées comme estimations.</p>
+  </dialog>
+  <dialog id="recipeDialog" class="recipe-dialog">
+    <button id="closeRecipe" class="dialog-close" aria-label="Fermer">×</button>
+    <p class="eyebrow">RECETTES</p><h2>Préparer et réutiliser un plat.</h2>
+    <section class="saved-recipes">
+      <h3>Mes recettes</h3><div id="recipeList" class="recipe-list"></div>
+    </section>
+    <section id="selectedRecipePanel" class="selected-recipe hidden">
+      <h3 id="selectedRecipeName"></h3><p id="selectedRecipeNutrition"></p>
+      <label>Portions consommées<input id="consumedRecipeServings" type="number" min=".1" max="100" step=".1" value="1"></label>
+      <div class="dialog-actions"><button id="addRecipeToJournalBtn" class="button primary">Ajouter au journal</button><button id="deleteRecipeBtn" class="button danger">Supprimer la recette</button></div>
+    </section>
+    <section class="recipe-builder">
+      <h3>Nouvelle recette</h3>
+      <div class="recipe-basics"><label>Nom<input id="recipeName" maxlength="200" placeholder="Ex. Bowl riz et poulet"></label><label>Nombre de portions<input id="recipeServings" type="number" min="1" max="100" step="1" value="2"></label></div>
+      <div class="product-search"><input id="recipeProductQuery" maxlength="100" placeholder="Rechercher un ingrédient"><button id="searchRecipeProductBtn" class="button outline">Rechercher</button></div>
+      <div id="recipeProductResults" class="recipe-product-results"></div>
+      <h4>Ingrédients</h4><div id="recipeIngredients" class="recipe-ingredients"></div>
+      <p id="recipeError" class="notice" role="alert"></p>
+      <button id="saveRecipeBtn" class="button primary">Enregistrer la recette</button>
+    </section>
+    <p class="product-attribution">Les valeurs sont calculées depuis les quantités et les données Open Food Facts. Elles restent des estimations.</p>
+  </dialog>
+  <template id="timelineTemplate"><article class="timeline-item"><div class="timeline-icon"></div><div class="timeline-copy"><div class="timeline-meta"><span class="timeline-category"></span><time></time></div><h3></h3><p></p><small></small></div><div class="entry-actions"><button class="repeat-entry" aria-label="Répéter cette entrée alimentaire">↻</button><button class="edit-entry" aria-label="Modifier cette entrée">✎</button><button class="delete-entry" aria-label="Supprimer cette entrée">×</button></div></article></template>
+  <div id="toast" role="status"></div><script src="api-client.js"></script><script src="barcode-polyfill-loader.js"></script><script src="barcode-scanner.js"></script><script src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,225 @@
+openapi: 3.1.0
+info:
+  title: Clair Health Journal API
+  version: 0.1.0
+  description: API privée du journal Clair. Le schéma exécutable complet est servi sur /openapi.json.
+servers:
+  - url: http://localhost:8000
+paths:
+  /health:
+    get:
+      summary: Vérifier la disponibilité
+      responses:
+        "200": { description: API disponible }
+  /ready:
+    get:
+      summary: Vérifier la disponibilité de la base de données
+      responses:
+        "200": { description: API et base de données disponibles }
+        "503": { description: Base de données indisponible }
+  /v1/auth/register:
+    post:
+      summary: Créer un compte et un reçu de consentement
+      responses:
+        "201": { description: Jeton créé }
+        "409": { description: Adresse déjà utilisée }
+        "422": { description: Données invalides }
+  /v1/auth/token:
+    post:
+      summary: Ouvrir une session
+      responses:
+        "200": { description: Jeton créé }
+        "401": { description: Identifiants invalides }
+  /v1/agent/extract:
+    post:
+      security: [{ bearerAuth: [] }]
+      summary: Extraire des propositions d’entrées sans écrire en base
+      responses:
+        "200": { description: Propositions validées et fournisseur réellement utilisé }
+        "401": { description: Authentification requise }
+        "422": { description: Saisie, date ou fuseau invalide }
+  /v1/public/shares/resolve:
+    post:
+      summary: Résoudre un jeton de partage actif sans authentification
+      responses:
+        "200": { description: Résumé limité aux permissions }
+        "404": { description: Lien invalide, expiré ou révoqué }
+  /v1/shares:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: Lister les liens du propriétaire
+      responses:
+        "200": { description: Liens, statuts et nombres d’accès }
+    post:
+      security: [{ bearerAuth: [] }]
+      summary: Créer un lien temporaire et afficher son jeton une fois
+      responses:
+        "201": { description: Lien créé }
+        "422": { description: Permissions ou période invalides }
+  /v1/shares/{share_id}/revoke:
+    post:
+      security: [{ bearerAuth: [] }]
+      summary: Révoquer immédiatement un lien du propriétaire
+      responses:
+        "200": { description: Lien révoqué }
+        "404": { description: Lien absent ou non autorisé }
+  /v1/shares/{share_id}/accesses:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: Consulter l’historique d’accès du lien
+      responses:
+        "200": { description: Horodatages des consultations réussies }
+        "404": { description: Lien absent ou non autorisé }
+  /v1/days:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: Lister les journées du propriétaire
+      responses:
+        "200": { description: Journées et totaux }
+        "401": { description: Authentification requise }
+  /v1/days/{day_date}:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: Lire une journée du propriétaire
+      parameters:
+        - $ref: "#/components/parameters/DayDate"
+      responses:
+        "200": { description: Journée }
+        "404": { description: Journée absente ou non autorisée }
+  /v1/days/{day_date}/status:
+    put:
+      security: [{ bearerAuth: [] }]
+      summary: Clôturer ou rouvrir une journée
+      parameters:
+        - $ref: "#/components/parameters/DayDate"
+      responses:
+        "200": { description: Journée mise à jour }
+  /v1/entries:
+    post:
+      security: [{ bearerAuth: [] }]
+      summary: Créer une entrée de manière idempotente
+      parameters:
+        - in: header
+          name: Idempotency-Key
+          required: true
+          schema: { type: string, minLength: 16, maxLength: 200 }
+      responses:
+        "201": { description: Entrée créée ou réponse idempotente }
+        "409": { description: Journée clôturée ou clé réutilisée avec un autre contenu }
+        "422": { description: Entrée invalide }
+  /v1/entries/{entry_id}:
+    patch:
+      security: [{ bearerAuth: [] }]
+      summary: Corriger une entrée du propriétaire
+      parameters:
+        - $ref: "#/components/parameters/EntryId"
+      responses:
+        "200": { description: Entrée corrigée }
+        "404": { description: Entrée absente ou non autorisée }
+    delete:
+      security: [{ bearerAuth: [] }]
+      summary: Supprimer une entrée du propriétaire
+      parameters:
+        - $ref: "#/components/parameters/EntryId"
+      responses:
+        "204": { description: Entrée supprimée }
+        "404": { description: Entrée absente ou non autorisée }
+  /v1/account:
+    delete:
+      security: [{ bearerAuth: [] }]
+      summary: Supprimer le compte et ses données
+      responses:
+        "204": { description: Compte supprimé }
+  /v1/foods/favorites:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: Lister les produits favoris du propriétaire
+      responses:
+        "200": { description: Favoris avec portion habituelle }
+  /v1/foods/favorites/{code}:
+    put:
+      security: [{ bearerAuth: [] }]
+      summary: Ajouter ou actualiser un produit favori
+      responses:
+        "200": { description: Favori enregistré }
+        "404": { description: Produit inconnu }
+    delete:
+      security: [{ bearerAuth: [] }]
+      summary: Retirer un produit des favoris
+      responses:
+        "204": { description: Favori retiré ou déjà absent }
+  /v1/foods/barcode/{code}:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: Lire un produit par code-barres
+      responses:
+        "200": { description: Produit normalisé et éventuellement mis en cache }
+        "404": { description: Produit inconnu }
+        "503": { description: Source indisponible et aucun cache disponible }
+  /v1/foods/search:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: Rechercher explicitement des produits
+      responses:
+        "200": { description: Résultats Open Food Facts ou cache }
+        "503": { description: Source et cache indisponibles }
+  /v1/foods/{code}/portion:
+    post:
+      security: [{ bearerAuth: [] }]
+      summary: Calculer une portion depuis les valeurs pour 100 g
+      responses:
+        "200": { description: Estimation déterministe de la portion }
+  /v1/recipes:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: Lister les recettes du propriétaire
+      responses:
+        "200": { description: Recettes et valeurs calculées }
+    post:
+      security: [{ bearerAuth: [] }]
+      summary: Créer une recette à partir de produits
+      responses:
+        "201": { description: Recette créée }
+        "404": { description: Un ingrédient est inconnu }
+  /v1/recipes/{recipe_id}:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: Lire une recette du propriétaire
+      responses:
+        "200": { description: Recette trouvée }
+        "404": { description: Recette absente ou non autorisée }
+    put:
+      security: [{ bearerAuth: [] }]
+      summary: Remplacer le contenu d’une recette
+      responses:
+        "200": { description: Recette actualisée }
+        "404": { description: Recette absente ou non autorisée }
+    delete:
+      security: [{ bearerAuth: [] }]
+      summary: Supprimer une recette
+      responses:
+        "204": { description: Recette supprimée }
+        "404": { description: Recette absente ou non autorisée }
+  /v1/recipes/{recipe_id}/portion:
+    post:
+      security: [{ bearerAuth: [] }]
+      summary: Calculer les nutriments de portions consommées
+      responses:
+        "200": { description: Estimation déterministe de la quantité consommée }
+        "404": { description: Recette absente ou non autorisée }
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+  parameters:
+    DayDate:
+      in: path
+      name: day_date
+      required: true
+      schema: { type: string, format: date }
+    EntryId:
+      in: path
+      name: entry_id
+      required: true
+      schema: { type: string, format: uuid }

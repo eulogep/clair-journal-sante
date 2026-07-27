@@ -1,0 +1,61 @@
+# API Clair
+
+Backend FastAPI du journal santé privé.
+
+## Développement rapide avec SQLite
+
+Depuis la racine :
+
+```powershell
+.\.venv\Scripts\python.exe -m uvicorn app.main:app --reload --app-dir apps/api
+```
+
+La documentation interactive est disponible sur `http://localhost:8000/docs`.
+
+## Agent d’extraction DeepSeek/OpenAI
+
+L’endpoint authentifié `POST /v1/agent/extract` transforme une phrase en propositions d’entrées strictement validées. Il n’écrit rien en base. Pour utiliser le crédit DeepSeek V4 Pro, copier les variables de `.env.example` dans `.env` et définir la clé côté serveur :
+
+```dotenv
+DEEPSEEK_API_KEY=...
+DEEPSEEK_API_URL=https://api.deepseek.com
+DEEPSEEK_MODEL=deepseek-v4-pro
+```
+
+`DEEPSEEK_API_URL` peut être remplacée par l’URL d’un autre fournisseur compatible qui distribue ce modèle. DeepSeek est prioritaire sur OpenAI lorsque les deux clés existent. La clé ne doit jamais être exposée au navigateur. Si elle manque, si l’appel échoue, si le modèle refuse ou si son résultat est invalide, le parseur déterministe prend automatiquement le relais. Les réponses indiquent `provider`, `model` et `fallback_reason` pour rendre le comportement observable sans révéler de secret.
+
+## Liens de partage
+
+`POST /v1/shares` crée un lien temporaire avec une liste fermée de permissions. Le jeton est retourné une seule fois, puis seul son condensat SHA-256 est conservé. Le lien frontend utilise `#share=` pour empêcher l’envoi du jeton dans l’URL HTTP. `POST /v1/public/shares/resolve` renvoie une vue nettoyée, sans texte source, e-mail, IP ou identité du propriétaire.
+
+Définir l’origine publique avant déploiement :
+
+```dotenv
+PUBLIC_WEB_URL=https://journal.example
+```
+
+## PostgreSQL avec Docker
+
+```bash
+docker compose up --build
+```
+
+Avant une utilisation hors développement, remplacer `TOKEN_SECRET`, utiliser un gestionnaire de secrets et exécuter les migrations :
+
+```bash
+alembic upgrade head
+```
+
+## Tests
+
+```powershell
+cd apps/api
+..\..\.venv\Scripts\python.exe -m pip install -r requirements-dev.txt
+..\..\.venv\Scripts\python.exe -m pytest
+```
+
+SQLite en mémoire est réservé aux tests. PostgreSQL est la cible des environnements partagés.
+
+## Authentification
+
+Cette première version fournit des comptes locaux et des jetons HMAC courts. La cible de production est un fournisseur OIDC ; aucune intégration OIDC n’est encore implémentée.

@@ -1,0 +1,19 @@
+{
+  "name": "Clair — Journal santé privé",
+  "short_name": "Clair",
+  "start_url": "./",
+  "scope": "./",
+  "lang": "fr",
+  "display": "standalone",
+  "background_color": "#f7f4ed",
+  "theme_color": "#1e493f",
+  "description": "Journal privé pour organiser alimentation, activité, sommeil, poids et bien-être.",
+  "icons": [
+    {
+      "src": "./icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

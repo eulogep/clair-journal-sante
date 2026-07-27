@@ -1,0 +1,169 @@
+(function () {
+  const TOKEN_KEY = "clair-api-token-v1";
+  const EMAIL_KEY = "clair-api-email-v1";
+  const API_URL_KEY = "clair-api-url-v1";
+  const defaultUrl = window.location?.protocol === "https:"
+    ? window.location.origin
+    : "http://localhost:8000";
+
+  const token = () => sessionStorage.getItem(TOKEN_KEY);
+  const baseUrl = () => (localStorage.getItem(API_URL_KEY) || defaultUrl).replace(/\/$/, "");
+
+  async function request(path, options = {}) {
+    const headers = { "Content-Type": "application/json", ...(options.headers || {}) };
+    if (options.auth !== false && token()) headers.Authorization = `Bearer ${token()}`;
+    const fetchOptions = { ...options, headers };
+    delete fetchOptions.auth;
+    let response;
+    try {
+      response = await fetch(`${baseUrl()}${path}`, fetchOptions);
+    } catch {
+      throw new Error("API_INDISPONIBLE");
+    }
+    if (!response.ok) {
+      let detail = `Erreur ${response.status}`;
+      try { detail = (await response.json()).detail || detail; } catch {}
+      const error = new Error(detail);
+      error.status = response.status;
+      throw error;
+    }
+    return response.status === 204 ? null : response.json();
+  }
+
+  function rememberSession(result, email) {
+    sessionStorage.setItem(TOKEN_KEY, result.access_token);
+    sessionStorage.setItem(EMAIL_KEY, email.trim().toLowerCase());
+    return result;
+  }
+
+  window.ClairApi = {
+    isAuthenticated: () => Boolean(token()),
+    email: () => sessionStorage.getItem(EMAIL_KEY) || "",
+    baseUrl,
+    setBaseUrl(url) { localStorage.setItem(API_URL_KEY, url); },
+    async health() { return request("/health"); },
+    async register(email, password) {
+      return rememberSession(await request("/v1/auth/register", {
+        method: "POST",
+        body: JSON.stringify({ email, password, consent_scope: "health-journal-sync", policy_version: "1.0" })
+      }), email);
+    },
+    async login(email, password) {
+      return rememberSession(await request("/v1/auth/token", {
+        method: "POST",
+        body: JSON.stringify({ email, password })
+      }), email);
+    },
+    logout() {
+      sessionStorage.removeItem(TOKEN_KEY);
+      sessionStorage.removeItem(EMAIL_KEY);
+    },
+    async listDays(limit = 100) { return request(`/v1/days?limit=${limit}`); },
+    async getDay(date) { return request(`/v1/days/${date}`); },
+    async setDayStatus(date, status) {
+      return request(`/v1/days/${date}/status`, { method: "PUT", body: JSON.stringify({ status }) });
+    },
+    async extractJournal(text, date, timezone = "Europe/Paris") {
+      return request("/v1/agent/extract", {
+        method: "POST",
+        body: JSON.stringify({ text, date, timezone })
+      });
+    },
+    async createShare(share) {
+      return request("/v1/shares", {
+        method: "POST",
+        body: JSON.stringify(share)
+      });
+    },
+    async listShares() { return request("/v1/shares"); },
+    async revokeShare(shareId) {
+      return request(`/v1/shares/${encodeURIComponent(shareId)}/revoke`, {
+        method: "POST"
+      });
+    },
+    async listShareAccesses(shareId) {
+      return request(`/v1/shares/${encodeURIComponent(shareId)}/accesses`);
+    },
+    async resolvePublicShare(shareToken) {
+      return request("/v1/public/shares/resolve", {
+        method: "POST",
+        auth: false,
+        body: JSON.stringify({ token: shareToken })
+      });
+    },
+    async createEntry(entry, date, idempotencyKey) {
+      return request("/v1/entries", {
+        method: "POST",
+        headers: { "Idempotency-Key": idempotencyKey },
+        body: JSON.stringify({
+          date,
+          timezone: "Europe/Paris",
+          category: entry.category,
+          title: entry.title,
+          source: entry.source,
+          values: entry.values || {},
+          estimated: Boolean(entry.estimated),
+          confidence: entry.values?.confidence || entry.confidence || null
+        })
+      });
+    },
+    async updateEntry(remoteId, entry) {
+      return request(`/v1/entries/${remoteId}`, {
+        method: "PATCH",
+        body: JSON.stringify({
+          title: entry.title,
+          source: entry.source,
+          values: entry.values || {},
+          estimated: Boolean(entry.estimated),
+          confidence: entry.values?.confidence || entry.confidence || null
+        })
+      });
+    },
+    async deleteEntry(remoteId) { return request(`/v1/entries/${remoteId}`, { method: "DELETE" }); },
+    async getProduct(code) { return request(`/v1/foods/barcode/${encodeURIComponent(code)}`); },
+    async searchFoods(query) { return request(`/v1/foods/search?q=${encodeURIComponent(query)}`); },
+    async listFavoriteFoods() { return request("/v1/foods/favorites"); },
+    async saveFavoriteFood(code, defaultGrams) {
+      return request(`/v1/foods/favorites/${encodeURIComponent(code)}`, {
+        method: "PUT",
+        body: JSON.stringify({ default_grams: defaultGrams })
+      });
+    },
+    async deleteFavoriteFood(code) {
+      return request(`/v1/foods/favorites/${encodeURIComponent(code)}`, {
+        method: "DELETE"
+      });
+    },
+    async listRecipes() { return request("/v1/recipes"); },
+    async createRecipe(recipe) {
+      return request("/v1/recipes", {
+        method: "POST",
+        body: JSON.stringify(recipe)
+      });
+    },
+    async updateRecipe(recipeId, recipe) {
+      return request(`/v1/recipes/${encodeURIComponent(recipeId)}`, {
+        method: "PUT",
+        body: JSON.stringify(recipe)
+      });
+    },
+    async calculateRecipePortion(recipeId, servings) {
+      return request(`/v1/recipes/${encodeURIComponent(recipeId)}/portion`, {
+        method: "POST",
+        body: JSON.stringify({ servings })
+      });
+    },
+    async deleteRecipe(recipeId) {
+      return request(`/v1/recipes/${encodeURIComponent(recipeId)}`, {
+        method: "DELETE"
+      });
+    },
+    async calculatePortion(code, grams) {
+      return request(`/v1/foods/${encodeURIComponent(code)}/portion`, {
+        method: "POST",
+        body: JSON.stringify({ grams })
+      });
+    },
+    async deleteAccount() { return request("/v1/account", { method: "DELETE" }); }
+  };
+})();

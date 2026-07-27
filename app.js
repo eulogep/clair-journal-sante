@@ -1,0 +1,631 @@
+const KEY="clair-health-journal-v2",CONSENT_KEY="clair-local-consent-v1",SYNC_KEY="clair-sync-enabled-v1",$=id=>document.getElementById(id);
+const SHARE_HASH=globalThis.window?.location?.hash||"",PUBLIC_SHARE_TOKEN=SHARE_HASH.startsWith("#share=")?decodeURIComponent(SHARE_HASH.slice(7)):"";
+const foods=[
+  [["œuf","oeuf"],"Œuf",60,143,12.5,.7,9.5,true],[["riz"],"Riz cuit",100,130,2.7,28,.3,false],
+  [["poulet"],"Poulet",100,165,31,0,3.6,false],[["yaourt grec"],"Yaourt grec",100,97,9,3.9,5,false],
+  [["banane"],"Banane",120,89,1.1,22.5,.3,true],[["pomme"],"Pomme",150,52,.3,14,.2,true],
+  [["pain"],"Pain",100,265,9,49,3.2,false],[["saumon"],"Saumon",100,208,20,0,13,false],
+  [["avoine","flocons"],"Flocons d’avoine",100,379,13,68,7,false],[["miel"],"Miel",20,304,.3,82.4,0,false]
+];
+const info={food:["Alimentation","◒"],activity:["Activité","↗"],sleep:["Sommeil","☾"],weight:["Mesure","◇"],wellbeing:["Bien-être","✦"],hydration:["Hydratation","≈"],digestion:["Digestion privée","◌"],symptom:["Symptôme privé","!"],note:["Note","·"]};
+let deferredPrompt,editingId=null,syncInFlight=false,syncTimer=null,lastSyncMessage="",lastSyncError=false,selectedProduct=null,barcodeScanner=null,favoriteProducts=[],savedRecipes=[],recipeIngredients=[],selectedRecipe=null,addInFlight=false,sharedLinks=[];
+const today=()=>{let d=new Date();return new Date(d-d.getTimezoneOffset()*6e4).toISOString().slice(0,10)};
+function shiftDate(dayKey,delta){const d=new Date(`${dayKey}T12:00:00`);d.setDate(d.getDate()+delta);return d.toISOString().slice(0,10)}
+function resolveDate(text,baseDate){
+  const value=text.toLowerCase();
+  if(/\bavant[- ]hier\b/.test(value))return shiftDate(baseDate,-2);
+  if(/\bhier\b/.test(value))return shiftDate(baseDate,-1);
+  if(/\baujourd['’]hui\b|\bce matin\b|\bce soir\b/.test(value))return baseDate;
+  const weekdays={dimanche:0,lundi:1,mardi:2,mercredi:3,jeudi:4,vendredi:5,samedi:6};
+  const match=value.match(/\b(dimanche|lundi|mardi|mercredi|jeudi|vendredi|samedi)(?:\s+dernier)?\b/);
+  if(match){
+    const current=new Date(`${baseDate}T12:00:00`),wanted=weekdays[match[1]];let delta=(current.getDay()-wanted+7)%7;
+    if(delta===0||value.includes("dernier"))delta=delta||7;
+    return shiftDate(baseDate,-delta);
+  }
+  return baseDate;
+}
+const get=()=>{try{return JSON.parse(localStorage.getItem(KEY))||{days:{}}}catch{return{days:{}}}};
+const save=v=>localStorage.setItem(KEY,JSON.stringify(v)),id=()=>crypto.randomUUID?.()||`${Date.now()}-${Math.random()}`,round=(v,n=1)=>Math.round(v*10**n)/10**n;
+const make=(category,title,source,values)=>({id:id(),category,title,source,values,createdAt:new Date().toISOString(),estimated:category==="food",syncState:"new"});
+function toast(message){$("toast").textContent=message;$("toast").classList.add("show");setTimeout(()=>$("toast").classList.remove("show"),2200)}
+function syncEnabled(){return localStorage.getItem(SYNC_KEY)==="yes"}
+function detachRemoteMappings(store){
+  for(const day of Object.values(store.days||{}))for(const entry of day.entries||[]){delete entry.remoteId;entry.syncState="new"}
+  store.pendingDeletes=[];delete store.syncAccountEmail;
+}
+function updateAccountUi(){
+  const connected=ClairApi.isAuthenticated(),enabled=connected&&syncEnabled();
+  $("accountBtn").textContent=connected?ClairApi.email():"Se connecter";$("syncNowBtn").disabled=!connected||syncInFlight;
+  $("syncNowBtn").textContent=enabled?"Synchroniser maintenant":"Activer et synchroniser";
+  $("disableSyncBtn").classList.toggle("hidden",!enabled);$("logoutBtn").classList.toggle("hidden",!connected);$("deleteAccountBtn").classList.toggle("hidden",!connected);
+  $("syncTitle").textContent=connected?`Compte connecté : ${ClairApi.email()}`:"Aucun compte connecté";
+  $("syncDescription").textContent=enabled?"Les modifications locales sont répliquées vers le compte. En cas de panne, elles restent sur cet appareil et seront reprises.":"La connexion seule n’envoie aucune donnée. La migration vers le serveur demande une action séparée.";
+  $("syncStatus").textContent=lastSyncMessage||(enabled?"Synchronisation activée":"Stockage local uniquement");$("syncIndicator").className=lastSyncError?"error":(enabled?"active":"");
+  $("storageMode").innerHTML=enabled?"<span></span> Local + compte synchronisé":"<span></span> Privé sur cet appareil";
+  if(!connected){sharedLinks=[];const shareRoot=$("shareLinksList");if(shareRoot)shareRoot.textContent="Connecte-toi pour gérer les liens."}
+}
+function remoteEntry(entry){
+  return{id:entry.id,remoteId:entry.id,category:entry.category,title:entry.title,source:entry.source,values:entry.values||{},estimated:entry.estimated,confidence:entry.confidence,createdAt:entry.created_at,updatedAt:entry.updated_at,syncState:"synced"};
+}
+async function syncAll({silent=false}={}){
+  if(syncInFlight||!ClairApi.isAuthenticated())return;
+  syncInFlight=true;lastSyncMessage="Synchronisation en cours…";lastSyncError=false;updateAccountUi();
+  const store=get();store.pendingDeletes||=[];
+  if(store.syncAccountEmail&&store.syncAccountEmail!==ClairApi.email())detachRemoteMappings(store);
+  try{
+    const remainingDeletes=[];
+    for(const pending of store.pendingDeletes){
+      const remoteId=typeof pending==="string"?pending:pending.remoteId;
+      try{if(pending.date)await ClairApi.setDayStatus(pending.date,"open");await ClairApi.deleteEntry(remoteId)}catch(error){if(error.status!==404)remainingDeletes.push(pending)}
+    }
+    store.pendingDeletes=remainingDeletes;
+    for(const [dayDate,day] of Object.entries(store.days)){
+      if(day.entries?.length)await ClairApi.setDayStatus(dayDate,"open");
+      for(const entry of day.entries||[]){
+        if(!entry.remoteId){
+          const created=await ClairApi.createEntry(entry,dayDate,`local-${entry.id}-${dayDate}`.slice(0,200));entry.remoteId=created.id;entry.syncState="synced";
+        }else if(entry.syncState==="dirty"){
+          await ClairApi.updateEntry(entry.remoteId,entry);entry.syncState="synced";
+        }
+      }
+      await ClairApi.setDayStatus(dayDate,day.status==="closed"?"closed":"open");
+    }
+    const remoteDays=await ClairApi.listDays(100);
+    for(const remoteDay of remoteDays){
+      store.days[remoteDay.date]||={date:remoteDay.date,timezone:remoteDay.timezone,status:remoteDay.status,entries:[],createdAt:remoteDay.created_at};
+      const localDay=store.days[remoteDay.date];
+      const remoteIds=new Set(remoteDay.entries.map(entry=>entry.id));
+      localDay.entries=localDay.entries.filter(local=>!local.remoteId||local.syncState==="dirty"||remoteIds.has(local.remoteId));
+      for(const entry of remoteDay.entries){
+        const local=localDay.entries.find(item=>item.remoteId===entry.id||item.id===entry.id);
+        if(!local)localDay.entries.push(remoteEntry(entry));
+        else if(local.syncState!=="dirty"&&local.syncState!=="new"&&new Date(entry.updated_at).getTime()>new Date(local.updatedAt||local.createdAt||0).getTime()){
+          const fresh=remoteEntry(entry),localId=local.id;Object.assign(local,fresh,{id:localId});
+        }
+      }
+      localDay.status=remoteDay.status;localDay.updatedAt=remoteDay.updated_at;
+    }
+    store.syncAccountEmail=ClairApi.email();save(store);localStorage.setItem(SYNC_KEY,"yes");lastSyncMessage="À jour";lastSyncError=false;render();if(!silent)toast("Journal synchronisé");
+  }catch(error){
+    save(store);lastSyncMessage=error.message==="API_INDISPONIBLE"?"API indisponible — données conservées localement":error.message;lastSyncError=true;if(!silent)toast("Synchronisation reportée, aucune donnée locale perdue");
+  }finally{syncInFlight=false;updateAccountUi()}
+}
+function maybeSync(){
+  if(!syncEnabled()||!ClairApi.isAuthenticated())return;
+  clearTimeout(syncTimer);syncTimer=setTimeout(()=>syncAll({silent:true}),400);
+}
+function requestKey(text,dayKey){return`${dayKey}:${text.toLowerCase().trim().replace(/\s+/g," ")}`}
+function isDuplicate(store,key){
+  const timestamp=store.idempotency?.[key];
+  return timestamp&&Date.now()-new Date(timestamp).getTime()<120000;
+}
+function rememberRequest(store,key){
+  store.idempotency||={};store.idempotency[key]=new Date().toISOString();
+  const cutoff=Date.now()-86400000;
+  Object.keys(store.idempotency).forEach(item=>{if(new Date(store.idempotency[item]).getTime()<cutoff)delete store.idempotency[item]});
+}
+function validateImport(payload){
+  if(!payload||typeof payload!=="object"||Array.isArray(payload)||!payload.days||typeof payload.days!=="object"||Array.isArray(payload.days))throw new Error("format");
+  const dayKeys=Object.keys(payload.days);if(dayKeys.length>3660)throw new Error("volume");
+  const days={};
+  for(const dayKey of dayKeys){
+    if(!/^\d{4}-\d{2}-\d{2}$/.test(dayKey))throw new Error("date");
+    const day=payload.days[dayKey];if(!day||!Array.isArray(day.entries)||day.entries.length>1000)throw new Error("entries");
+    const entries=day.entries.map(entry=>{
+      if(!entry||typeof entry!=="object"||typeof entry.id!=="string"||typeof entry.category!=="string"||typeof entry.source!=="string"||entry.source.length>10000)throw new Error("entry");
+      if(entry.values&&typeof entry.values!=="object")throw new Error("values");
+      return{id:entry.id.slice(0,200),category:entry.category.slice(0,50),title:String(entry.title||"").slice(0,500),source:entry.source,values:structuredClone(entry.values||{}),createdAt:String(entry.createdAt||new Date().toISOString()),updatedAt:entry.updatedAt?String(entry.updatedAt):undefined,estimated:Boolean(entry.estimated)};
+    });
+    days[dayKey]={date:dayKey,timezone:"Europe/Paris",status:day.status==="closed"?"closed":"open",entries,createdAt:day.createdAt?String(day.createdAt):undefined,updatedAt:day.updatedAt?String(day.updatedAt):undefined};
+  }
+  return{days,audit:[]};
+}
+function safetyMessage(text){
+  const value=text.toLowerCase();
+  const urgent=["douleur thoracique","difficulté à respirer","difficulte a respirer","perte de connaissance","sang dans les selles","vomissements persistants","malaise"];
+  if(urgent.some(term=>value.includes(term)))return"Ce symptôme dépasse le cadre d’un journal de suivi. Une évaluation par un professionnel de santé est préférable. S’il est intense, inhabituel ou peut constituer une urgence, contacte immédiatement les services d’urgence de ton pays.";
+  if(/douleur (?:intense|forte)|sympt[oô]me (?:persistant|répété)|déshydratation/.test(value))return"Ce symptôme mérite un avis professionnel, particulièrement s’il est intense, inhabituel ou persistant. Clair peut l’enregistrer, mais ne peut pas l’interpréter médicalement.";
+  return"";
+}
+function audit(store,action,entry,before=null){
+  store.audit||=[];
+  store.audit.push({id:id(),action,entryId:entry?.id||null,category:entry?.category||null,before,after:entry?structuredClone(entry):null,at:new Date().toISOString()});
+}
+function yesterday(day){
+  const d=new Date(`${day}T12:00:00`);d.setDate(d.getDate()-1);return d.toISOString().slice(0,10);
+}
+function findFoodDefinition(entry){
+  const label=entry.title.toLowerCase();
+  return foods.find(food=>food[0].some(key=>label.includes(key))||label.includes(food[1].toLowerCase()));
+}
+function command(text,store,dayKey){
+  const normalized=text.toLowerCase().replace(/,/g,"."),day=store.days[dayKey];
+  if(!day?.entries?.length)return null;
+
+  let match=normalized.match(/^(?:supprime|retire|enlève|enleve)\s+(?:le |la |les |l['’])?(.+?)[.!]?$/);
+  if(match){
+    const target=match[1].trim().replace(/^(?:dernier|dernière|plus récent)\s+/,""),items=day.entries.map((entry,index)=>({entry,index})),titleMatches=items.filter(item=>item.entry.title.toLowerCase().includes(target)),matches=titleMatches.length?titleMatches:items.filter(item=>item.entry.source.toLowerCase().includes(target));
+    if(!matches.length)return{ok:false,message:`Je n’ai pas trouvé « ${target} » dans cette journée.`};
+    if(matches.length>1&&!/dernier|dernière|plus récent/.test(normalized))return{ok:false,message:`J’ai trouvé ${matches.length} entrées correspondant à « ${target} ». Précise « supprime le dernier ${target} » ou utilise le bouton × de l’entrée concernée.`};
+    const index=matches.at(-1).index;
+    const [removed]=day.entries.splice(index,1);if(removed.remoteId){store.pendingDeletes||=[];store.pendingDeletes.push({remoteId:removed.remoteId,date:dayKey})}audit(store,"delete",removed,structuredClone(removed));
+    return{ok:true,message:`${removed.title} a été supprimé.`};
+  }
+
+  if(/(?:c['’]était|c'etait|était|etait)\s+hier\b/.test(normalized)){
+    let category=null;
+    if(/séance|seance|activité|activite|entraînement|entrainement/.test(normalized))category="activity";
+    if(/repas|mangé|mange|aliment/.test(normalized))category="food";
+    const index=day.entries.findLastIndex(entry=>!category||entry.category===category);
+    if(index<0)return{ok:false,message:"Je n’ai pas trouvé l’entrée à déplacer."};
+    const [moved]=day.entries.splice(index,1),targetDate=yesterday(dayKey),before=structuredClone(moved);
+    if(moved.remoteId){store.pendingDeletes||=[];store.pendingDeletes.push({remoteId:moved.remoteId,date:dayKey});delete moved.remoteId}moved.syncState="new";
+    store.days[targetDate]||={date:targetDate,status:"open",entries:[]};
+    moved.updatedAt=new Date().toISOString();store.days[targetDate].entries.push(moved);audit(store,"move",moved,{...before,date:dayKey});
+    return{ok:true,message:`${moved.title} a été déplacé au ${new Date(`${targetDate}T12:00:00`).toLocaleDateString("fr-FR",{day:"numeric",month:"long"})}.`};
+  }
+
+  const correctionWords=/\b(?:en fait|corrige|correction|faisait|plutôt|plutot|mais)\b/;
+  if(correctionWords.test(normalized)){
+    const definition=foods.find(food=>food[0].some(key=>normalized.includes(key)));
+    const grams=[...normalized.matchAll(/(\d+(?:\.\d+)?)\s*(kg|g)\b/g)];
+    const quantity=grams.at(-1);
+    if(quantity){
+      const matches=day.entries.map((entry,index)=>({entry,index})).filter(item=>item.entry.category==="food"&&(!definition||findFoodDefinition(item.entry)===definition));
+      if(!matches.length)return{ok:false,message:"Je n’ai pas trouvé l’aliment à corriger."};
+      if(matches.length>1&&!/dernier|dernière|plus récent/.test(normalized))return{ok:false,message:`Plusieurs entrées peuvent correspondre à cette correction. Précise « le dernier ${definition?.[1]||"aliment"} » ou utilise le bouton modifier.`};
+      const index=matches.at(-1).index;
+      const entry=day.entries[index],before=structuredClone(entry),food=definition||findFoodDefinition(entry);
+      if(!food)return{ok:false,message:"Cet aliment n’est pas encore calculable automatiquement."};
+      const value=+quantity[1]*(quantity[2]==="kg"?1000:1),factor=value/100;
+      entry.values={...entry.values,grams:round(value,0),calories:round(food[3]*factor,0),protein:round(food[4]*factor),carbs:round(food[5]*factor),fat:round(food[6]*factor),confidence:"moyenne"};
+      entry.title=`${round(value,0)} g ${food[1]}`;entry.updatedAt=new Date().toISOString();entry.syncState=entry.remoteId?"dirty":"new";audit(store,"update",entry,before);
+      return{ok:true,message:`Correction enregistrée : ${entry.title}.`};
+    }
+  }
+  return null;
+}
+function parse(text){
+  const s=text.toLowerCase().replace(/,/g,"."),entries=[],uncertain=[];
+  let m=s.match(/(?:dormi|sommeil(?: de)?)[^\d]{0,8}(\d+(?:\.\d+)?)\s*(?:h|heures?)/);if(m)entries.push(make("sleep",`Sommeil : ${m[1]} h`,text,{hours:+m[1],quality:/très bien|tres bien|réparateur/.test(s)?"bonne":/mal dormi|mauvais/.test(s)?"faible":null}));
+  m=s.match(/(?:pèse|pese|poids(?: de)?)[^\d]{0,8}(\d+(?:\.\d+)?)\s*kg/);if(m)entries.push(make("weight",`Poids : ${m[1]} kg`,text,{kg:+m[1]}));
+  m=s.match(/(\d+(?:\.\d+)?)\s*(l|ml)\s+(?:d['’]?)?eau/);if(m){let ml=m[2]==="l"?+m[1]*1000:+m[1];entries.push(make("hydration",`Eau : ${ml} ml`,text,{ml}))}
+  m=s.match(/(?:fait|séance de|seance de|entraînement(?: de)?|entrainement(?: de)?)\s+(?:(\d+)\s*h\s*)?(?:(\d+)\s*(?:min|minutes)\s*)?(?:de\s+)?([^.!]+)/);
+  if(m&&!/mang/.test(m[3])){
+    const sets=s.match(/(\d+)\s*s[ée]ries?\s*(?:de|x)?\s*(\d+)?/),load=s.match(/(\d+(?:\.\d+)?)\s*kg\b/),distance=s.match(/(\d+(?:\.\d+)?)\s*km\b/);
+    entries.push(make("activity",m[3].trim().replace(/^(?:pendant|durant)\s+/,""),text,{minutes:(+m[1]||0)*60+(+m[2]||0)||null,sets:sets?+sets[1]:null,repetitions:sets?.[2]?+sets[2]:null,loadKg:load?+load[1]:null,distanceKm:distance?+distance[1]:null,intensity:/intense|difficile|forte/.test(s)?"élevée":/facile|légère|legere/.test(s)?"faible":null}));
+  }
+  foods.forEach(f=>{let key=f[0].find(k=>s.includes(k));if(!key)return;let pos=s.indexOf(key),before=s.slice(Math.max(0,pos-22),pos),q=before.match(/(\d+(?:\.\d+)?)\s*(kg|g)?(?:\s+(?:de|d['’]))?\s*$/),amount=q?+q[1]:1,hasMass=Boolean(q?.[2]);
+    if(!hasMass&&!f[7]){entries.push(make("food",`${q?q[1]+" ":""}${f[1]} — quantité à confirmer`,text,{grams:null,calories:0,protein:0,carbs:0,fat:0,confidence:"très faible"}));uncertain.push(`${f[1]} : indique le poids réellement consommé`);return}
+    let grams=hasMass?(q[2]==="kg"?amount*1000:amount):amount*f[2],factor=grams/100;
+    entries.push(make("food",`${q?q[0].trim()+" ":""}${f[1]}`,text,{grams:round(grams,0),calories:round(f[3]*factor,0),protein:round(f[4]*factor),carbs:round(f[5]*factor),fat:round(f[6]*factor),confidence:hasMass?"moyenne":"faible"}));if(!q)uncertain.push(`${f[1]} : portion moyenne supposée`)});
+  if(!entries.some(entry=>entry.category==="hydration")){
+    m=s.match(/(\d+)\s*verres?\s+(?:d['’]?)?eau/);if(m)entries.push(make("hydration",`Eau : environ ${+m[1]*250} ml`,text,{ml:+m[1]*250,confidence:"faible"}));
+  }
+  m=s.match(/(\d+)?\s*(cafés?|cafes?)\b/);if(m){const count=+m[1]||1;entries.push(make("hydration",`${count} café${count>1?"s":""}`,text,{drink:"café",count,caffeineMgEstimated:count*80,confidence:"faible"}))}
+  m=s.match(/(?:énergie|energie)[^\d]{0,8}([1-5])(?:\/5)?/);if(m)entries.push(make("wellbeing",`Énergie : ${m[1]}/5`,text,{score:+m[1]}));
+  const digestionTerms=["ballonnement","reflux","transit","selles","digestion","ventre"];
+  const foundDigestion=digestionTerms.filter(term=>s.includes(term));
+  if(foundDigestion.length)entries.push(make("digestion","Observation digestive",text,{symptoms:foundDigestion,notes:text.trim(),privateByDefault:true}));
+  const symptomTerms=["douleur","malaise","vomissement","respirer","déshydratation","deshydratation","sang dans les selles","perte de connaissance"];
+  if(symptomTerms.some(term=>s.includes(term)))entries.push(make("symptom","Symptôme déclaré",text,{notes:text.trim(),privateByDefault:true}));
+  if(!entries.some(entry=>entry.category==="wellbeing")&&/\b(?:fatigué|fatigue|stressé|stresse|faim|humeur|courbatures?)\b/.test(s))entries.push(make("wellbeing","Sensation déclarée",text,{fatigue:/fatigué|fatigue/.test(s),stress:/stressé|stresse/.test(s),hunger:/\bfaim\b/.test(s),soreness:/courbatures?/.test(s),notes:text.trim()}));
+  if(!entries.length)entries.push(make("note",text.trim(),text,{}));return{entries,uncertain};
+}
+const date=()=>$("entryDate").value||today();
+const totals=day=>(day?.entries||[]).reduce((a,e)=>{if(e.category==="food"){a.k+=e.values.calories||0;a.p+=e.values.protein||0;a.c+=e.values.carbs||0;a.f+=e.values.fat||0}return a},{k:0,p:0,c:0,f:0});
+function entryDetail(entry){
+  if(entry.category==="food"){
+    const values=entry.values||{},known=["calories","protein","carbs","fat"].every(key=>Number.isFinite(values[key]));
+    return known?`${values.calories} kcal · ${values.protein} g protéines · ${values.carbs} g glucides · ${values.fat} g lipides`:"Quantité ou valeurs nutritionnelles à confirmer";
+  }
+  return entry.values?.minutes?`${entry.values.minutes} minutes`:"Enregistré depuis ta saisie";
+}
+function render(){
+  let store=get(),day=store.days[date()]||{entries:[]},t=totals(day);
+  const closed=day.status==="closed";
+  $("toggleDayStatus").textContent=closed?"Clôturée":"En cours";$("toggleDayStatus").classList.toggle("closed",closed);
+  $("summaryEyebrow").textContent=closed?"BILAN DE LA JOURNÉE":"BILAN PROVISOIRE";
+  $("naturalEntry").disabled=closed;$("analyzeBtn").disabled=closed;$("naturalEntry").placeholder=closed?"Cette journée est clôturée. Réouvre-la pour ajouter une information.":"Ex. J’ai mangé 3 œufs et 200 g de riz. J’ai dormi 7 h et fait 45 min de course…";
+  document.querySelectorAll("[data-prompt]").forEach(button=>button.disabled=closed);
+  $("totalCalories").textContent=Math.round(t.k);$("totalProtein").textContent=`${round(t.p)} g`;$("totalCarbs").textContent=`${round(t.c)} g`;$("totalFat").textContent=`${round(t.f)} g`;$("entryCount").textContent=`${day.entries.length} entrée${day.entries.length>1?"s":""}`;
+  let root=$("timeline");root.innerHTML="";if(!day.entries.length)root.innerHTML='<div class="empty-state">Rien pour le moment. Ajoute une phrase pour commencer la journée.</div>';
+  [...day.entries].reverse().forEach(e=>{let n=$("timelineTemplate").content.firstElementChild.cloneNode(true),i=info[e.category]||info.note,repeat=n.querySelector(".repeat-entry");n.querySelector(".timeline-icon").textContent=i[1];n.querySelector(".timeline-category").textContent=i[0];n.querySelector("time").textContent=new Date(e.createdAt).toLocaleTimeString("fr-FR",{hour:"2-digit",minute:"2-digit"});n.querySelector("h3").textContent=e.title;n.querySelector("p").textContent=entryDetail(e);n.querySelector("small").textContent=e.estimated?`Estimation · confiance ${e.values?.confidence||e.confidence||"non précisée"}`:"Déclaré par toi";repeat.classList.toggle("hidden",e.category!=="food");repeat.disabled=closed;repeat.onclick=()=>repeatFoodEntry(e.id);n.querySelector(".edit-entry").disabled=closed;n.querySelector(".delete-entry").disabled=closed;n.querySelector(".edit-entry").onclick=()=>openEdit(e.id);n.querySelector(".delete-entry").onclick=()=>remove(e.id);root.appendChild(n)});
+  let find=c=>day.entries.find(e=>e.category===c),signals=[find("sleep")&&`<div class="signal"><b>☾</b>${find("sleep").values.hours} h de sommeil</div>`,find("activity")&&'<div class="signal"><b>↗</b>Activité enregistrée</div>',find("weight")&&`<div class="signal"><b>◇</b>${find("weight").values.kg} kg</div>`].filter(Boolean);$("daySignals").innerHTML=signals.join("")||'<div class="signal"><b>＋</b>Les indicateurs apparaîtront ici.</div>';
+  trends(store);
+}
+function openEdit(entryId){
+  const entry=get().days[date()]?.entries.find(item=>item.id===entryId);if(!entry)return;
+  editingId=entryId;$("editTitle").value=entry.title||"";$("editSource").value=entry.source||"";
+  const food=entry.category==="food",metric={activity:["Durée (minutes)","minutes"],sleep:["Sommeil (heures)","hours"],weight:["Poids (kg)","kg"],hydration:["Hydratation (ml)","ml"],wellbeing:["Score (1 à 5)","score"]}[entry.category];
+  $("editFoodFields").classList.toggle("hidden",!food);$("editMetricField").classList.toggle("hidden",!metric);
+  if(food){$("editGrams").value=entry.values.grams??"";$("editCalories").value=entry.values.calories??"";$("editProtein").value=entry.values.protein??"";$("editCarbs").value=entry.values.carbs??"";$("editFat").value=entry.values.fat??""}
+  if(metric){$("editMetricLabel").textContent=metric[0];$("editMetric").dataset.key=metric[1];$("editMetric").value=entry.values[metric[1]]??""}
+  $("editDialog").showModal();
+}
+function saveEdit(){
+  const store=get(),entry=store.days[date()]?.entries.find(item=>item.id===editingId);if(!entry)return;
+  const before=structuredClone(entry);entry.title=$("editTitle").value.trim()||entry.title;entry.source=$("editSource").value.trim()||entry.source;
+  if(entry.category==="food")entry.values={...entry.values,grams:+$("editGrams").value||0,calories:+$("editCalories").value||0,protein:+$("editProtein").value||0,carbs:+$("editCarbs").value||0,fat:+$("editFat").value||0,confidence:"confirmée par l’utilisateur"};
+  const key=$("editMetric").dataset.key;if(!$("editMetricField").classList.contains("hidden")&&key)entry.values[key]=+$("editMetric").value||0;
+  entry.updatedAt=new Date().toISOString();entry.syncState=entry.remoteId?"dirty":"new";audit(store,"update",entry,before);store.days[date()].updatedAt=entry.updatedAt;save(store);$("editDialog").close();editingId=null;render();maybeSync();toast("Correction enregistrée et totaux recalculés");
+}
+function toggleDay(){
+  const store=get();store.days[date()]||={date:date(),timezone:"Europe/Paris",status:"open",entries:[],createdAt:new Date().toISOString()};
+  const day=store.days[date()],closing=day.status!=="closed";day.status=closing?"closed":"open";day.updatedAt=new Date().toISOString();audit(store,closing?"close_day":"reopen_day",{id:`day:${date()}`,category:"day",...day});save(store);render();maybeSync();toast(closing?"Journée clôturée":"Journée rouverte");
+}
+async function add(){
+  const text=$("naturalEntry").value.trim();if(!text)return;
+  if(addInFlight)return;
+  const s=get(),isNewDay=/^\s*nouveau jour\b/i.test(text);
+  if(isNewDay){
+    const previous=date(),target=previous===today()?shiftDate(previous,1):today(),remaining=text.replace(/^\s*nouveau jour\s*[:;,.-]?\s*/i,"").trim();
+    s.days[previous]||={date:previous,timezone:"Europe/Paris",status:"open",entries:[],createdAt:new Date().toISOString()};s.days[previous].status="closed";s.days[previous].updatedAt=new Date().toISOString();
+    s.days[target]||={date:target,timezone:"Europe/Paris",status:"open",entries:[],createdAt:new Date().toISOString()};s.days[target].status="open";save(s);$("entryDate").value=target;
+    if(!remaining){$("naturalEntry").value="";render();toast(`Nouvelle fiche ouverte pour le ${new Date(`${target}T12:00:00`).toLocaleDateString("fr-FR",{day:"numeric",month:"long"})}`);return}
+    $("naturalEntry").value=remaining;return add();
+  }
+  const key=requestKey(text,date());
+  if(isDuplicate(s,key)){$("parserNotice").textContent="Cette saisie vient déjà d’être enregistrée. Aucun doublon n’a été créé.";return}
+  const result=command(text,s,date());
+  if(result){
+    if(result.ok){rememberRequest(s,key);s.days[date()].updatedAt=new Date().toISOString();save(s);$("naturalEntry").value="";$("parserNotice").textContent="";$("healthWarning").classList.add("hidden");render();maybeSync();toast(result.message)}
+    else $("parserNotice").textContent=result.message;
+    return;
+  }
+  let parsed=parse(text),warning=safetyMessage(text),agentProvider="";
+  if(ClairApi.isAuthenticated()&&syncEnabled()){
+    addInFlight=true;$("analyzeBtn").disabled=true;$("parserNotice").textContent="Analyse sécurisée en cours…";
+    try{
+      const result=await ClairApi.extractJournal(text,date());
+      parsed={
+        entries:result.entries.map(item=>({
+          ...make(item.category,item.title,item.source,item.values||{}),
+          estimated:Boolean(item.estimated),
+          confidence:item.confidence||null
+        })),
+        uncertain:result.uncertainties||[]
+      };
+      warning=result.safety_message||warning;agentProvider=result.provider==="deepseek"?"DeepSeek V4 Pro":result.provider==="openai"?"OpenAI":"analyse locale sécurisée";
+    }catch{
+      agentProvider="mode hors ligne";
+    }finally{
+      addInFlight=false;$("analyzeBtn").disabled=false;
+    }
+  }
+  const targetDate=resolveDate(text,date()),targetKey=requestKey(text,targetDate);
+  if(targetKey!==key&&isDuplicate(s,targetKey)){$("parserNotice").textContent="Cette saisie vient déjà d’être enregistrée pour hier. Aucun doublon n’a été créé.";return}
+  s.days[targetDate]||={date:targetDate,status:"open",timezone:"Europe/Paris",entries:[],createdAt:new Date().toISOString()};s.days[targetDate].entries.push(...parsed.entries);parsed.entries.forEach(entry=>audit(s,"create",entry));s.days[targetDate].updatedAt=new Date().toISOString();rememberRequest(s,targetKey);save(s);$("naturalEntry").value="";
+  const dateNote=targetDate!==date()?` Enregistré au ${new Date(`${targetDate}T12:00:00`).toLocaleDateString("fr-FR",{day:"numeric",month:"long"})}.`:"";
+  const providerNote=agentProvider?` Analyse : ${agentProvider}.`:"";
+  $("parserNotice").textContent=(parsed.uncertain.length?`À confirmer : ${parsed.uncertain.join(" · ")}.`:"")+dateNote+providerNote;
+  $("healthWarning").textContent=warning;$("healthWarning").classList.toggle("hidden",!warning);render();maybeSync();toast(`${parsed.entries.length} ajout${parsed.entries.length>1?"s":""} enregistré${parsed.entries.length>1?"s":""}`)
+}
+function remove(entryId){let s=get(),entry=s.days[date()].entries.find(e=>e.id===entryId);s.days[date()].entries=s.days[date()].entries.filter(e=>e.id!==entryId);if(entry.remoteId){s.pendingDeletes||=[];s.pendingDeletes.push({remoteId:entry.remoteId,date:date()})}audit(s,"delete",entry,structuredClone(entry));save(s);render();maybeSync();toast("Entrée supprimée")}
+function repeatedFoodEntry(original){
+  const repeated=structuredClone(original);repeated.id=id();repeated.createdAt=new Date().toISOString();repeated.syncState="new";repeated.values={...repeated.values,repeatedFrom:original.id};delete repeated.remoteId;delete repeated.updatedAt;return repeated;
+}
+function repeatFoodEntry(entryId){
+  const store=get(),day=store.days[date()],original=day?.entries.find(entry=>entry.id===entryId);
+  if(!original||original.category!=="food"||day.status==="closed")return;
+  const repeated=repeatedFoodEntry(original);
+  day.entries.push(repeated);day.updatedAt=repeated.createdAt;audit(store,"create",repeated);save(store);render();maybeSync();toast(`${original.title} ajouté à nouveau`);
+}
+function summary(permissions=null){
+  let d=get().days[date()]||{entries:[]},t=totals(d),by=c=>d.entries.filter(e=>e.category===c),label=new Date(`${date()}T12:00:00`).toLocaleDateString("fr-FR",{dateStyle:"long"});
+  const lines=[`Bilan du ${label}`,"","Alimentation",`• Calories estimées : ${Math.round(t.k)} kcal`,`• Protéines : ${round(t.p)} g`,`• Glucides : ${round(t.c)} g`,`• Lipides : ${round(t.f)} g`];
+  if(permissions?.food_details)lines.push(`Détail : ${by("food").map(e=>e.title).join(", ")||"non renseigné"}`);
+  if(!permissions||permissions.activity)lines.push("",`Activité : ${by("activity").map(e=>e.title).join(", ")||"non renseignée"}`);
+  if(permissions?.hydration)lines.push(`Hydratation : ${by("hydration").map(e=>e.title).join(", ")||"non renseignée"}`);
+  if(!permissions||permissions.sleep)lines.push(`Sommeil : ${by("sleep").map(e=>`${e.values.hours} h`).join(", ")||"non renseigné"}`);
+  if(!permissions||permissions.weight)lines.push(`Poids : ${by("weight").map(e=>`${e.values.kg} kg`).join(", ")||"non renseigné"}`);
+  if(permissions?.wellbeing)lines.push(`Bien-être : ${by("wellbeing").map(e=>e.title).join(", ")||"non renseigné"}`);
+  if(permissions?.digestion)lines.push(`Digestion : ${by("digestion").map(e=>e.title).join(", ")||"non renseignée"}`);
+  if(permissions?.symptoms)lines.push(`Symptômes : ${by("symptom").map(e=>e.title).join(", ")||"non renseignés"}`);
+  if(permissions?.notes)lines.push(`Notes : ${by("note").map(e=>e.title).join(", ")||"non renseignées"}`);
+  lines.push("",d.entries.length<3?"Les données de cette journée sont encore partielles.":"Le bilan reprend uniquement les informations enregistrées.","","Les valeurs nutritionnelles sont des estimations basées sur les informations enregistrées.");
+  return lines.join("\n");
+}
+const sharingPermissions=()=>({daily_summary:true,food_details:$("shareFoodDetails").checked,activity:$("shareActivity").checked,hydration:$("shareHydration").checked,sleep:$("shareSleep").checked,weight:$("shareWeight").checked,wellbeing:$("shareWellbeing").checked,digestion:$("shareDigestion").checked,symptoms:$("shareSymptoms").checked,notes:$("shareNotes").checked});
+function openSummary(){
+  $("summaryText").textContent=summary();$("shareLinkName").value=`Bilan du ${new Date(`${date()}T12:00:00`).toLocaleDateString("fr-FR")}`;$("shareLinkResult").classList.add("hidden");$("shareLinkError").textContent="";
+  const available=ClairApi.isAuthenticated()&&syncEnabled();$("createShareLinkBtn").disabled=!available;$("secureSharePanel").classList.toggle("is-disabled",!available);
+  if(!available)$("shareLinkError").textContent="Connecte ton compte et active la synchronisation pour créer un lien révocable.";
+  $("summaryDialog").showModal();
+}
+async function createSecureShare(){
+  if(!ClairApi.isAuthenticated()||!syncEnabled())return;
+  $("createShareLinkBtn").disabled=true;$("shareLinkError").textContent="Synchronisation et création du lien…";
+  try{
+    await syncAll({silent:true});
+    if(lastSyncError)throw new Error("La synchronisation doit réussir avant le partage.");
+    const result=await ClairApi.createShare({name:$("shareLinkName").value.trim()||"Bilan santé",date_from:date(),date_to:date(),expires_in_days:+$("shareExpiryDays").value,permissions:sharingPermissions()});
+    $("shareLinkOutput").value=result.url;$("shareLinkResult").classList.remove("hidden");$("shareLinkError").textContent="Lien créé. Il ne sera plus affiché après fermeture de cette fenêtre.";
+    await loadShareLinks();
+    if(navigator.share){try{await navigator.share({title:result.name,text:"Bilan santé partagé depuis Clair",url:result.url})}catch{}}
+    else{await navigator.clipboard.writeText(result.url);toast("Lien sécurisé copié")}
+  }catch(error){$("shareLinkError").textContent=error.message}
+  finally{$("createShareLinkBtn").disabled=false}
+}
+const shareStatusLabel=status=>({active:"Actif",expired:"Expiré",revoked:"Révoqué"}[status]||status);
+async function loadShareLinks(){
+  const root=$("shareLinksList");
+  if(!ClairApi.isAuthenticated()){sharedLinks=[];root.textContent="Connecte-toi pour gérer les liens.";return}
+  root.textContent="Chargement…";
+  try{sharedLinks=await ClairApi.listShares();renderShareLinks()}catch(error){root.textContent=error.message}
+}
+function renderShareLinks(){
+  const root=$("shareLinksList");root.innerHTML="";
+  if(!sharedLinks.length){root.textContent="Aucun lien de partage créé.";return}
+  for(const link of sharedLinks){
+    const card=document.createElement("article"),copy=document.createElement("div"),name=document.createElement("strong"),meta=document.createElement("small"),actions=document.createElement("div"),history=document.createElement("button"),revoke=document.createElement("button"),accesses=document.createElement("ul");
+    card.className="share-link-card";name.textContent=link.name;meta.textContent=`${shareStatusLabel(link.status)} · expire le ${new Date(link.expires_at).toLocaleDateString("fr-FR")} · ${link.access_count} accès`;copy.append(name,meta);actions.className="share-link-actions";history.className="button outline";history.textContent="Voir les accès";history.onclick=()=>showShareAccesses(link.id,accesses);actions.append(history);
+    if(link.status==="active"){revoke.className="button danger";revoke.textContent="Révoquer";revoke.onclick=()=>revokeSecureShare(link.id);actions.append(revoke)}
+    accesses.className="share-access-list hidden";card.append(copy,actions,accesses);root.append(card);
+  }
+}
+async function showShareAccesses(shareId,root){
+  if(!root.classList.contains("hidden")){root.classList.add("hidden");return}
+  root.classList.remove("hidden");root.textContent="Chargement…";
+  try{
+    const accesses=await ClairApi.listShareAccesses(shareId);root.innerHTML="";
+    if(!accesses.length){root.textContent="Ce lien n’a pas encore été consulté.";return}
+    for(const access of accesses){const item=document.createElement("li");item.textContent=new Date(access.accessed_at).toLocaleString("fr-FR");root.append(item)}
+  }catch(error){root.textContent=error.message}
+}
+async function revokeSecureShare(shareId){
+  if(!confirm("Révoquer ce lien immédiatement ? Il ne pourra plus être consulté."))return;
+  try{await ClairApi.revokeShare(shareId);await loadShareLinks();toast("Lien révoqué")}catch(error){toast(error.message)}
+}
+function publicEntryLine(entry){
+  const values=entry.values||{};
+  if(entry.category==="food"&&Number.isFinite(values.calories))return`${entry.title} — ${values.calories} kcal`;
+  if(entry.category==="activity"&&values.minutes)return`${entry.title} — ${values.minutes} min`;
+  if(entry.category==="hydration"&&values.ml)return`${entry.title} — ${values.ml} ml`;
+  if(entry.category==="weight"&&values.kg)return`Poids : ${values.kg} kg`;
+  if(entry.category==="sleep"&&values.hours)return`Sommeil : ${values.hours} h`;
+  return entry.title;
+}
+function formatPublicShare(data){
+  const lines=[];
+  for(const day of data.days){
+    lines.push(`Bilan du ${new Date(`${day.date}T12:00:00`).toLocaleDateString("fr-FR",{dateStyle:"long"})}`);
+    if(day.totals)lines.push(`Calories estimées : ${Math.round(day.totals.calories_estimated)} kcal`,`Protéines : ${round(day.totals.protein_g)} g`,`Glucides : ${round(day.totals.carbohydrates_g)} g`,`Lipides : ${round(day.totals.fat_g)} g`,`Eau : ${round(day.totals.water_ml,0)} ml`);
+    if(day.entries.length){lines.push("",...day.entries.map(entry=>`• ${publicEntryLine(entry)}`))}
+    lines.push("");
+  }
+  return lines.join("\n").trim()||"Aucune donnée autorisée n’est disponible pour cette période.";
+}
+async function loadPublicShare(token){
+  $("publicShareDialog").showModal();
+  try{
+    const data=await ClairApi.resolvePublicShare(token);$("publicShareTitle").textContent=data.name;$("publicSharePeriod").textContent=`Du ${new Date(`${data.date_from}T12:00:00`).toLocaleDateString("fr-FR")} au ${new Date(`${data.date_to}T12:00:00`).toLocaleDateString("fr-FR")} · expiration ${new Date(data.expires_at).toLocaleString("fr-FR")}`;$("publicShareContent").textContent=formatPublicShare(data);$("publicShareDisclaimer").textContent=data.disclaimer;document.title=`${data.name} — Clair`;
+  }catch{$("publicShareTitle").textContent="Lien indisponible";$("publicShareContent").textContent="Ce lien est invalide, expiré ou a été révoqué.";$("publicSharePeriod").textContent="";$("publicShareDisclaimer").textContent=""}
+}
+function trends(s){let ds=Object.values(s.days).filter(d=>d.entries?.length),avg=fn=>ds.length?round(ds.reduce((a,d)=>a+fn(d),0)/ds.length):0;$("trendCards").innerHTML=[["Jours renseignés",ds.length],["Calories moyennes",`${Math.round(avg(d=>totals(d).k))} kcal`],["Sommeil moyen",`${avg(d=>d.entries.find(e=>e.category==="sleep")?.values.hours||0)} h`]].map(x=>`<article><span>${x[0]}</span><strong>${x[1]}</strong><p>${ds.length<3?"Davantage de jours sont nécessaires pour interpréter une tendance.":"Calculé sur les journées renseignées."}</p></article>`).join("")}
+function move(n){let d=new Date(`${date()}T12:00:00`);d.setDate(d.getDate()+n);$("entryDate").value=d.toISOString().slice(0,10);render()}
+function nav(v){document.querySelectorAll(".view").forEach(x=>x.classList.add("hidden"));$(`${v}View`).classList.remove("hidden");document.querySelectorAll(".nav-link").forEach(x=>x.classList.toggle("active",x.dataset.view===v));if(v==="privacy")loadShareLinks()}
+function productNutritionLabel(product){
+  const value=(number,unit)=>number==null?"?":`${round(number)} ${unit}`;
+  return`${value(product.calories_100g,"kcal")} · ${value(product.protein_100g,"g prot.")} · ${value(product.carbohydrates_100g,"g gluc.")} · ${value(product.fat_100g,"g lip.")} / 100 g`;
+}
+function renderProductResults(products){
+  const root=$("productResults");root.innerHTML="";
+  if(!products.length){root.textContent="Aucun produit trouvé. Tu peux toujours saisir l’aliment manuellement.";return}
+  for(const product of products){
+    const card=document.createElement("article"),copy=document.createElement("div"),title=document.createElement("h3"),meta=document.createElement("p"),nutrition=document.createElement("small"),button=document.createElement("button");
+    card.className="product-result";title.textContent=product.product_name;meta.textContent=[product.brands,product.quantity,`Code ${product.code}`].filter(Boolean).join(" · ");nutrition.textContent=productNutritionLabel(product);button.className="button outline";button.textContent="Choisir";button.onclick=()=>selectProduct(product);
+    copy.append(title,meta,nutrition);card.append(copy,button);root.appendChild(card);
+  }
+}
+function selectProduct(product){
+  selectedProduct=product;$("selectedProductName").textContent=product.product_name;$("selectedProductMeta").textContent=`${product.brands||"Marque non renseignée"} · ${productNutritionLabel(product)} · qualité ${product.data_quality}`;$("productGrams").value=product.default_grams||100;$("portionPanel").classList.remove("hidden");updateFavoriteActions();$("productGrams").focus();
+}
+function renderFavoriteProducts(){
+  const root=$("favoriteProducts");root.innerHTML="";
+  if(!favoriteProducts.length){root.textContent="Aucun favori pour le moment.";return}
+  for(const product of favoriteProducts){
+    const button=document.createElement("button"),name=document.createElement("strong"),details=document.createElement("small");button.className="favorite-product";name.textContent=product.product_name;details.textContent=`${round(product.default_grams,0)} g · ${product.brands||"sans marque"}`;button.append(name,details);button.onclick=()=>selectProduct(product);root.appendChild(button);
+  }
+}
+async function loadFavoriteProducts(){
+  $("favoriteProducts").textContent="Chargement…";
+  try{favoriteProducts=await ClairApi.listFavoriteFoods();renderFavoriteProducts()}catch{favoriteProducts=[];$("favoriteProducts").textContent="Favoris temporairement indisponibles."}
+}
+function updateFavoriteActions(){
+  const favorite=selectedProduct&&favoriteProducts.find(product=>product.code===selectedProduct.code);
+  $("saveFavoriteBtn").textContent=favorite?"★ Mettre à jour la portion":"☆ Enregistrer comme favori";$("removeFavoriteBtn").classList.toggle("hidden",!favorite);
+}
+async function saveSelectedFavorite(){
+  if(!selectedProduct)return;
+  const grams=+$("productGrams").value;if(!grams||grams<=0){$("productError").textContent="Indique une portion valide avant d’enregistrer le favori.";return}
+  $("saveFavoriteBtn").disabled=true;
+  try{
+    const saved=await ClairApi.saveFavoriteFood(selectedProduct.code,grams),index=favoriteProducts.findIndex(product=>product.code===saved.code);
+    if(index>=0)favoriteProducts[index]=saved;else favoriteProducts.unshift(saved);selectedProduct={...selectedProduct,...saved};renderFavoriteProducts();updateFavoriteActions();toast("Produit favori enregistré");
+  }catch(error){$("productError").textContent=error.message}
+  finally{$("saveFavoriteBtn").disabled=false}
+}
+async function removeSelectedFavorite(){
+  if(!selectedProduct)return;
+  $("removeFavoriteBtn").disabled=true;
+  try{await ClairApi.deleteFavoriteFood(selectedProduct.code);favoriteProducts=favoriteProducts.filter(product=>product.code!==selectedProduct.code);renderFavoriteProducts();updateFavoriteActions();toast("Produit retiré des favoris")}catch(error){$("productError").textContent=error.message}
+  finally{$("removeFavoriteBtn").disabled=false}
+}
+function updateScannerAvailability(){
+  const liveSupported=window.ClairBarcodeScanner?.isSupported(),detectorReady=typeof window.BarcodeDetector==="function",loading=window.ClairBarcodePolyfillState==="loading";
+  $("startScannerBtn").disabled=!liveSupported;$("startScannerBtn").textContent=liveSupported?"Scanner en direct":"Vidéo directe indisponible";
+  $("barcodePhotoInput").disabled=!detectorReady;$("captureBarcodeLabel").classList.toggle("is-disabled",!detectorReady);$("captureBarcodeLabel").setAttribute("aria-disabled",String(!detectorReady));
+  if(liveSupported)$("scannerAvailability").textContent=`La caméra ne s’ouvre qu’après ton clic. Aucune image n’est conservée.${window.ClairBarcodePolyfillState==="ready"?" Lecture locale compatible iPhone.":""}`;
+  else if(detectorReady)$("scannerAvailability").textContent="Brave ne permet pas la vidéo directe ici. Utilise « Photographier » : l’image sera analysée uniquement sur l’iPhone.";
+  else if(loading){$("startScannerBtn").textContent="Préparation du scanner…";$("scannerAvailability").textContent="Le moteur de lecture local se prépare pour ce navigateur."}
+  else $("scannerAvailability").textContent="Le lecteur n’a pas pu démarrer. Tu peux toujours saisir le numéro manuellement.";
+}
+function stopBarcodeScanner(){
+  barcodeScanner?.stop();$("barcodeScannerPanel").classList.add("hidden");$("startScannerBtn").disabled=!window.ClairBarcodeScanner?.isSupported();
+}
+async function startBarcodeScanner(){
+  $("productError").textContent="";$("scannerStatus").textContent="Autorise la caméra, puis place le code-barres dans le cadre.";$("barcodeScannerPanel").classList.remove("hidden");$("startScannerBtn").disabled=true;
+  try{
+    barcodeScanner=window.ClairBarcodeScanner.createScanner({
+      video:$("barcodeVideo"),
+      onStatus:status=>{if(status==="scanning")$("scannerStatus").textContent="Caméra active · place le code-barres dans le cadre.";if(status==="detect-error")$("scannerStatus").textContent="Lecture difficile · stabilise le produit et améliore l’éclairage."},
+      onDetected:async code=>{
+        $("barcodeScannerPanel").classList.add("hidden");$("startScannerBtn").disabled=false;$("productQuery").value=code;
+        navigator.vibrate?.(80);toast(`Code ${code} détecté`);await searchProduct();
+      }
+    });
+    await barcodeScanner.start();
+  }catch(error){
+    stopBarcodeScanner();
+    const denied=error?.name==="NotAllowedError",missing=error?.name==="NotFoundError";
+    $("productError").textContent=denied?"Accès à la caméra refusé. Autorise-la dans les réglages du navigateur ou saisis le code manuellement.":missing?"Aucune caméra compatible n’a été trouvée. Saisis le code manuellement.":"Le scanner caméra n’est pas disponible ici. Utilise la saisie manuelle.";
+  }
+}
+async function scanBarcodePhoto(event){
+  const file=event.target.files?.[0];if(!file)return;
+  $("productError").textContent="";$("productResults").textContent="Analyse locale de la photo…";$("barcodePhotoInput").disabled=true;
+  let source=file;
+  try{
+    await window.ClairBarcodePolyfillReady;
+    if(typeof createImageBitmap==="function")source=await createImageBitmap(file);
+    const code=await window.ClairBarcodeScanner.detectImage(source);
+    if(!code)throw new Error("NOT_FOUND");
+    $("productQuery").value=code;navigator.vibrate?.(80);toast(`Code ${code} détecté`);await searchProduct();
+  }catch(error){
+    $("productResults").innerHTML="";$("productError").textContent=error.message==="NOT_FOUND"?"Aucun code EAN/UPC détecté. Reprends la photo de plus près, bien éclairée et sans reflet.":"La photo n’a pas pu être analysée. Tu peux saisir le numéro manuellement.";
+  }finally{
+    source?.close?.();event.target.value="";updateScannerAvailability();
+  }
+}
+async function searchProduct(){
+  const query=$("productQuery").value.trim();$("productError").textContent="";$("portionPanel").classList.add("hidden");selectedProduct=null;
+  if(query.length<3){$("productError").textContent="Saisis au moins trois caractères ou un code-barres.";return}
+  $("searchProductBtn").disabled=true;$("productResults").textContent="Recherche en cours…";
+  try{
+    const digits=query.replace(/\D/g,""),result=digits.length>=8&&digits.length<=14?await ClairApi.getProduct(digits):await ClairApi.searchFoods(query);
+    renderProductResults(result.products||[result]);
+  }catch(error){$("productResults").innerHTML="";$("productError").textContent=error.message==="API_INDISPONIBLE"?"L’API Clair est indisponible. La saisie manuelle reste disponible.":error.message}
+  finally{$("searchProductBtn").disabled=false}
+}
+async function addSelectedProduct(){
+  if(!selectedProduct)return;
+  const grams=+$("productGrams").value;if(!grams||grams<=0){$("productError").textContent="Indique une quantité consommée valide.";return}
+  const store=get(),day=store.days[date()];
+  if(day?.status==="closed"){$("productError").textContent="Cette journée est clôturée. Réouvre-la avant d’ajouter le produit.";return}
+  $("addProductBtn").disabled=true;
+  try{
+    const portion=await ClairApi.calculatePortion(selectedProduct.code,grams),entry=make("food",`${round(grams,0)} g ${selectedProduct.product_name}`,`Produit Open Food Facts ${selectedProduct.code}`,{grams:round(grams,0),calories:portion.calories_estimated,protein:portion.protein_g,carbs:portion.carbohydrates_g,fat:portion.fat_g,fiber:portion.fiber_g,barcode:selectedProduct.code,brand:selectedProduct.brands,confidence:portion.confidence,source:"open_food_facts"});
+    store.days[date()]||={date:date(),timezone:"Europe/Paris",status:"open",entries:[],createdAt:new Date().toISOString()};store.days[date()].entries.push(entry);audit(store,"create",entry);store.days[date()].updatedAt=new Date().toISOString();save(store);$("productDialog").close();render();maybeSync();toast("Produit ajouté avec une estimation Open Food Facts");
+  }catch(error){$("productError").textContent=error.message}
+  finally{$("addProductBtn").disabled=false}
+}
+function recipeNutritionLabel(values){
+  const value=(number,unit)=>number==null?"?":`${round(number)} ${unit}`;
+  return`${value(values.calories_estimated,"kcal")} · ${value(values.protein_g,"g prot.")} · ${value(values.carbohydrates_g,"g gluc.")} · ${value(values.fat_g,"g lip.")}`;
+}
+function renderRecipeList(){
+  const root=$("recipeList");root.innerHTML="";
+  if(!savedRecipes.length){root.textContent="Aucune recette enregistrée.";return}
+  for(const recipe of savedRecipes){
+    const button=document.createElement("button"),name=document.createElement("strong"),details=document.createElement("small");button.className="recipe-card";name.textContent=recipe.name;details.textContent=`${recipe.servings} portions · ${recipeNutritionLabel(recipe.nutrition_per_serving)} / portion`;button.append(name,details);button.onclick=()=>selectSavedRecipe(recipe);root.appendChild(button);
+  }
+}
+function selectSavedRecipe(recipe){
+  selectedRecipe=recipe;$("selectedRecipeName").textContent=recipe.name;$("selectedRecipeNutrition").textContent=`Par portion : ${recipeNutritionLabel(recipe.nutrition_per_serving)} · confiance ${recipe.confidence}`;$("consumedRecipeServings").value=1;$("selectedRecipePanel").classList.remove("hidden");
+}
+async function loadRecipes(){
+  $("recipeList").textContent="Chargement…";
+  try{savedRecipes=await ClairApi.listRecipes();renderRecipeList()}catch(error){savedRecipes=[];$("recipeList").textContent="Recettes temporairement indisponibles.";$("recipeError").textContent=error.message}
+}
+function renderRecipeProductResults(products){
+  const root=$("recipeProductResults");root.innerHTML="";
+  if(!products.length){root.textContent="Aucun produit trouvé.";return}
+  for(const product of products){
+    const row=document.createElement("article"),copy=document.createElement("div"),name=document.createElement("strong"),details=document.createElement("small"),button=document.createElement("button");row.className="recipe-product-option";name.textContent=product.product_name;details.textContent=[product.brands,product.quantity,`Code ${product.code}`].filter(Boolean).join(" · ");button.className="button outline";button.textContent="Ajouter";button.onclick=()=>addRecipeIngredient(product);copy.append(name,details);row.append(copy,button);root.appendChild(row);
+  }
+}
+function addRecipeIngredient(product){
+  const existing=recipeIngredients.find(ingredient=>ingredient.product_code===product.code);
+  if(existing){existing.grams+=100;toast("Quantité de l’ingrédient augmentée")}else recipeIngredients.push({product_code:product.code,product_name:product.product_name,brands:product.brands,grams:100});
+  renderRecipeIngredients();
+}
+function renderRecipeIngredients(){
+  const root=$("recipeIngredients");root.innerHTML="";
+  if(!recipeIngredients.length){root.textContent="Ajoute au moins un produit.";return}
+  recipeIngredients.forEach((ingredient,index)=>{
+    const row=document.createElement("article"),copy=document.createElement("div"),name=document.createElement("strong"),details=document.createElement("small"),controls=document.createElement("div"),grams=document.createElement("input"),removeButton=document.createElement("button");row.className="recipe-ingredient";name.textContent=ingredient.product_name;details.textContent=ingredient.brands||`Code ${ingredient.product_code}`;controls.className="recipe-ingredient-controls";grams.type="number";grams.min="1";grams.max="100000";grams.step="1";grams.value=ingredient.grams;grams.setAttribute("aria-label",`Quantité de ${ingredient.product_name} en grammes`);grams.onchange=()=>{ingredient.grams=Math.max(1,+grams.value||1)};removeButton.className="button ghost";removeButton.textContent="Retirer";removeButton.onclick=()=>{recipeIngredients.splice(index,1);renderRecipeIngredients()};copy.append(name,details);controls.append(grams,removeButton);row.append(copy,controls);root.appendChild(row);
+  });
+}
+async function searchRecipeProduct(){
+  const query=$("recipeProductQuery").value.trim();$("recipeError").textContent="";
+  if(query.length<3){$("recipeError").textContent="Saisis au moins trois caractères ou un code-barres.";return}
+  $("searchRecipeProductBtn").disabled=true;$("recipeProductResults").textContent="Recherche en cours…";
+  try{const digits=query.replace(/\D/g,""),result=digits.length>=8&&digits.length<=14?await ClairApi.getProduct(digits):await ClairApi.searchFoods(query);renderRecipeProductResults(result.products||[result])}catch(error){$("recipeProductResults").innerHTML="";$("recipeError").textContent=error.message}
+  finally{$("searchRecipeProductBtn").disabled=false}
+}
+async function saveRecipe(){
+  const name=$("recipeName").value.trim(),servings=+$("recipeServings").value;$("recipeError").textContent="";
+  if(!name){$("recipeError").textContent="Donne un nom à la recette.";return}
+  if(!Number.isInteger(servings)||servings<1){$("recipeError").textContent="Le nombre de portions doit être un entier positif.";return}
+  if(!recipeIngredients.length){$("recipeError").textContent="Ajoute au moins un ingrédient.";return}
+  $("saveRecipeBtn").disabled=true;
+  try{
+    const recipe=await ClairApi.createRecipe({name,servings,ingredients:recipeIngredients.map(ingredient=>({product_code:ingredient.product_code,grams:ingredient.grams}))});savedRecipes.unshift(recipe);renderRecipeList();selectSavedRecipe(recipe);recipeIngredients=[];$("recipeName").value="";$("recipeServings").value=2;$("recipeProductQuery").value="";$("recipeProductResults").innerHTML="";renderRecipeIngredients();toast("Recette enregistrée");
+  }catch(error){$("recipeError").textContent=error.message}
+  finally{$("saveRecipeBtn").disabled=false}
+}
+async function addSelectedRecipeToJournal(){
+  if(!selectedRecipe)return;
+  const servings=+$("consumedRecipeServings").value;if(!servings||servings<=0){$("recipeError").textContent="Indique un nombre de portions consommées valide.";return}
+  const store=get(),day=store.days[date()];if(day?.status==="closed"){$("recipeError").textContent="Cette journée est clôturée. Réouvre-la avant d’ajouter la recette.";return}
+  $("addRecipeToJournalBtn").disabled=true;
+  try{
+    const portion=await ClairApi.calculateRecipePortion(selectedRecipe.id,servings),entry=make("food",`${round(servings)} portion${servings>1?"s":""} ${selectedRecipe.name}`,`Recette enregistrée « ${selectedRecipe.name} »`,{servings:round(servings),calories:portion.calories_estimated,protein:portion.protein_g,carbs:portion.carbohydrates_g,fat:portion.fat_g,fiber:portion.fiber_g,recipeId:selectedRecipe.id,confidence:portion.confidence,source:"recipe"});
+    store.days[date()]||={date:date(),timezone:"Europe/Paris",status:"open",entries:[],createdAt:new Date().toISOString()};store.days[date()].entries.push(entry);audit(store,"create",entry);store.days[date()].updatedAt=new Date().toISOString();save(store);$("recipeDialog").close();render();maybeSync();toast("Recette ajoutée au journal");
+  }catch(error){$("recipeError").textContent=error.message}
+  finally{$("addRecipeToJournalBtn").disabled=false}
+}
+async function deleteSelectedRecipe(){
+  if(!selectedRecipe||!confirm(`Supprimer la recette « ${selectedRecipe.name} » ? Les entrées déjà ajoutées au journal seront conservées.`))return;
+  $("deleteRecipeBtn").disabled=true;
+  try{await ClairApi.deleteRecipe(selectedRecipe.id);savedRecipes=savedRecipes.filter(recipe=>recipe.id!==selectedRecipe.id);selectedRecipe=null;$("selectedRecipePanel").classList.add("hidden");renderRecipeList();toast("Recette supprimée")}catch(error){$("recipeError").textContent=error.message}
+  finally{$("deleteRecipeBtn").disabled=false}
+}
+async function authenticate(mode){
+  const email=$("authEmail").value.trim(),password=$("authPassword").value;
+  $("authError").textContent="";
+  if(!email||password.length<12){$("authError").textContent="Saisis une adresse valide et un mot de passe d’au moins 12 caractères.";return}
+  $("loginBtn").disabled=true;$("registerBtn").disabled=true;
+  try{
+    if(mode==="register")await ClairApi.register(email,password);else await ClairApi.login(email,password);
+    const store=get(),differentAccount=store.syncAccountEmail&&store.syncAccountEmail!==ClairApi.email();
+    if(differentAccount)localStorage.setItem(SYNC_KEY,"no");
+    $("authDialog").close();$("authPassword").value="";lastSyncMessage=differentAccount?"Nouveau compte détecté — synchronisation à confirmer":"Connecté — aucune donnée envoyée";lastSyncError=false;updateAccountUi();toast(differentAccount?"Compte différent : confirme la migration avant tout envoi.":(mode==="register"?"Compte créé. La synchronisation reste désactivée.":"Connexion réussie. La synchronisation reste inchangée."));
+    if(syncEnabled())syncAll({silent:true});
+  }catch(error){$("authError").textContent=error.message==="API_INDISPONIBLE"?"Impossible de joindre l’API. Vérifie qu’elle fonctionne sur http://localhost:8000.":error.message}
+  finally{$("loginBtn").disabled=false;$("registerBtn").disabled=false}
+}
+$("entryDate").value=today();$("analyzeBtn").onclick=add;$("naturalEntry").onkeydown=e=>{if((e.ctrlKey||e.metaKey)&&e.key==="Enter")add()};document.querySelectorAll("[data-prompt]").forEach(b=>b.onclick=()=>{$("naturalEntry").value=b.dataset.prompt;$("naturalEntry").focus()});$("previousDay").onclick=()=>move(-1);$("nextDay").onclick=()=>move(1);$("entryDate").onchange=render;document.querySelectorAll(".nav-link").forEach(b=>b.onclick=()=>nav(b.dataset.view));
+$("toggleDayStatus").onclick=toggleDay;$("closeEdit").onclick=()=>$("editDialog").close();$("cancelEdit").onclick=()=>$("editDialog").close();$("saveEdit").onclick=saveEdit;
+$("accountBtn").onclick=()=>{if(ClairApi.isAuthenticated()){nav("privacy");toast("Compte connecté. Les réglages sont dans Confidentialité.")}else $("authDialog").showModal()};
+$("closeAuth").onclick=()=>$("authDialog").close();$("loginBtn").onclick=()=>authenticate("login");$("registerBtn").onclick=()=>authenticate("register");
+$("syncNowBtn").onclick=()=>syncAll();$("disableSyncBtn").onclick=()=>{localStorage.setItem(SYNC_KEY,"no");lastSyncMessage="Synchronisation désactivée — les données distantes sont conservées";lastSyncError=false;updateAccountUi();toast("Synchronisation désactivée")};
+$("logoutBtn").onclick=()=>{ClairApi.logout();localStorage.setItem(SYNC_KEY,"no");lastSyncMessage="Déconnecté — aucune donnée locale supprimée";lastSyncError=false;updateAccountUi();toast("Déconnexion réussie")};
+$("deleteAccountBtn").onclick=async()=>{if(!confirm("Supprimer définitivement le compte distant et toutes ses données synchronisées ? Les données locales resteront sur cet appareil."))return;try{await ClairApi.deleteAccount();const store=get();detachRemoteMappings(store);save(store);ClairApi.logout();localStorage.setItem(SYNC_KEY,"no");lastSyncMessage="Compte distant supprimé";lastSyncError=false;updateAccountUi();toast("Compte distant et données synchronisées supprimés")}catch(error){toast(error.message)}};
+$("productLookupBtn").onclick=()=>{if(!ClairApi.isAuthenticated()){$("authDialog").showModal();toast("Connecte-toi pour interroger la base alimentaire.")}else{stopBarcodeScanner();$("productError").textContent="";$("productResults").innerHTML="";$("portionPanel").classList.add("hidden");$("productDialog").showModal();loadFavoriteProducts();$("productQuery").focus()}};
+$("closeProduct").onclick=()=>{$("productDialog").close()};$("productDialog").addEventListener("close",stopBarcodeScanner);$("startScannerBtn").onclick=startBarcodeScanner;$("stopScannerBtn").onclick=stopBarcodeScanner;$("barcodePhotoInput").onchange=scanBarcodePhoto;$("searchProductBtn").onclick=searchProduct;$("productQuery").onkeydown=event=>{if(event.key==="Enter")searchProduct()};$("addProductBtn").onclick=addSelectedProduct;$("saveFavoriteBtn").onclick=saveSelectedFavorite;$("removeFavoriteBtn").onclick=removeSelectedFavorite;
+$("recipeBtn").onclick=()=>{if(!ClairApi.isAuthenticated()){$("authDialog").showModal();toast("Connecte-toi pour utiliser les recettes.")}else{$("recipeError").textContent="";$("selectedRecipePanel").classList.add("hidden");selectedRecipe=null;recipeIngredients=[];renderRecipeIngredients();$("recipeDialog").showModal();loadRecipes();ClairApi.listFavoriteFoods().then(renderRecipeProductResults).catch(()=>{});$("recipeName").focus()}};
+$("closeRecipe").onclick=()=>$("recipeDialog").close();$("searchRecipeProductBtn").onclick=searchRecipeProduct;$("recipeProductQuery").onkeydown=event=>{if(event.key==="Enter")searchRecipeProduct()};$("saveRecipeBtn").onclick=saveRecipe;$("addRecipeToJournalBtn").onclick=addSelectedRecipeToJournal;$("deleteRecipeBtn").onclick=deleteSelectedRecipe;
+$("openSummaryBtn").onclick=openSummary;$("closeSummary").onclick=()=>$("summaryDialog").close();$("copySummaryBtn").onclick=async()=>{await navigator.clipboard.writeText(summary(sharingPermissions()));toast("Version autorisée copiée")};$("shareSummaryBtn").onclick=async()=>{const text=summary(sharingPermissions());if(navigator.share)await navigator.share({title:"Bilan santé",text});else{await navigator.clipboard.writeText(text);toast("Version autorisée copiée")}};$("createShareLinkBtn").onclick=createSecureShare;$("copyShareLinkBtn").onclick=async()=>{await navigator.clipboard.writeText($("shareLinkOutput").value);toast("Lien sécurisé copié")};$("refreshShareLinksBtn").onclick=loadShareLinks;
+$("closePublicShare").onclick=()=>{$("publicShareDialog").close();history.replaceState(null,"",window.location.pathname+window.location.search)};
+$("exportBtn").onclick=()=>{let blob=new Blob([JSON.stringify({version:2,exportedAt:new Date().toISOString(),...get()},null,2)],{type:"application/json"}),a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download=`clair-journal-${today()}.json`;a.click();URL.revokeObjectURL(a.href)};
+$("importInput").onchange=async e=>{try{const file=e.target.files[0];if(!file||file.size>5*1024*1024)throw new Error("size");const imported=validateImport(JSON.parse(await file.text()));save(imported);render();toast("Données importées et validées")}catch{toast("Import refusé : fichier invalide ou trop volumineux")}finally{e.target.value=""}};
+$("deleteAllBtn").onclick=()=>{if(confirm("Supprimer définitivement les données de ce navigateur ? Les éventuelles données du compte distant ne seront pas supprimées.")){localStorage.removeItem(KEY);localStorage.setItem(SYNC_KEY,"no");lastSyncMessage="Données locales supprimées";render();updateAccountUi();toast("Données locales supprimées")}};
+$("localConsent").onchange=e=>$("acceptConsent").disabled=!e.target.checked;
+$("acceptConsent").onclick=()=>{localStorage.setItem(CONSENT_KEY,JSON.stringify({accepted:true,at:new Date().toISOString(),scope:"local-health-data"}));$("consentDialog").close();toast("Consentement enregistré")};
+$("consentDialog").addEventListener("cancel",event=>event.preventDefault());
+window.addEventListener("beforeinstallprompt",e=>{e.preventDefault();deferredPrompt=e;$("installBtn").hidden=false});window.addEventListener("pagehide",stopBarcodeScanner);window.addEventListener("clair-barcode-ready",updateScannerAvailability);$("installBtn").onclick=()=>deferredPrompt?.prompt();if("serviceWorker"in navigator)window.addEventListener("load",()=>navigator.serviceWorker.register("service-worker.js"));updateScannerAvailability();render();
+if(PUBLIC_SHARE_TOKEN)loadPublicShare(PUBLIC_SHARE_TOKEN);else if(!localStorage.getItem(CONSENT_KEY))$("consentDialog").showModal();
+updateAccountUi();if(!PUBLIC_SHARE_TOKEN&&syncEnabled()&&ClairApi.isAuthenticated())syncAll({silent:true});
