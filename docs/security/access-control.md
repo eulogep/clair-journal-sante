@@ -28,6 +28,8 @@ Le navigateur constitue l’unique frontière. Il n’existe ni compte ni sépar
 - Filtrage de chaque entrée avant une réponse destinée au coach
 - Relecture d’un rapport uniquement avec une relation acceptée, le bon élève et au moins une permission `can_view_*`
 - Rapport brouillon ou rouvert impossible à marquer comme relu
+- Contenu d’un rapport brouillon ou rouvert absent des lectures et agrégats coach
+- Métriques du dashboard filtrées séparément par permission, sans déduire une valeur masquée
 - Notifications filtrées par leur `recipient_id`, avec réponse `404` pour tout autre compte
 - Filtre `user_id` sur chaque lecture et écriture métier
 - Réponse `404` pour un objet appartenant à un autre utilisateur

@@ -1,5 +1,16 @@
 # Journal des modifications
 
+## 1.7.0 — 2026-07-27
+
+- Dashboard coach distinct et responsive, sans remplacement du journal personnel
+- Liste des relations acceptées et fiches synthétiques par élève
+- Rapports récents limités aux états `completed` et `reviewed`
+- Régularité sur sept jours, activité récente, sommeil moyen et dernier poids
+- Filtrage indépendant de chaque métrique par permission élève
+- Compteurs d’invitations, rapports à consulter et notifications non lues
+- Blocage de la lecture coach du contenu d’un rapport encore modifiable
+- Tests de rôle, relation, révocation et absence de fuite par agrégat
+
 ## 1.6.0 — 2026-07-27
 
 - Cycle de vie des rapports : `draft`, `completed`, `reviewed` et `reopened`

@@ -45,6 +45,7 @@ function updateAccountUi(){
   $("syncTitle").textContent=connected?`Compte connecté : ${ClairApi.email()}`:"Aucun compte connecté";
   const roleLabels={student:"Élève",coach:"Coach",admin:"Administrateur"},role=accountContext?.role;
   $("accountRole").textContent=role?`Rôle attribué par le serveur : ${roleLabels[role]||role}`:"";$("accountRole").classList.toggle("hidden",!role);
+  $("coachDashboardNav").classList.toggle("hidden",role!=="coach");
   const managesConnections=connected&&(role==="student"||role==="coach");$("connectionPanel").classList.toggle("hidden",!managesConnections);$("coachConnectionFields").classList.toggle("hidden",role!=="coach");$("studentConnectionFields").classList.toggle("hidden",role!=="student");
   $("notificationPanel").classList.toggle("hidden",!connected);
   $("syncDescription").textContent=enabled?"Les modifications locales sont répliquées vers le compte. En cas de panne, elles restent sur cet appareil et seront reprises.":"La connexion seule n’envoie aucune donnée. La migration vers le serveur demande une action séparée.";
@@ -106,13 +107,13 @@ const notificationTypeLabels={
   progress_photo_uploaded:"Photo ajoutée",
   onedrive_connection_lost:"Connexion OneDrive interrompue"
 };
-function renderNotifications(notifications){
-  const root=$("notificationsList");root.innerHTML="";
+function renderNotifications(notifications,rootId="notificationsList"){
+  const root=$(rootId);root.innerHTML="";
   if(!notifications.length){root.textContent="Aucune notification.";return}
   for(const notification of notifications){
     const card=document.createElement("article"),head=document.createElement("div"),copy=document.createElement("div"),title=document.createElement("h4"),dateLabel=document.createElement("small"),body=document.createElement("p");
     card.className="relationship-card";head.className="relationship-card-head";title.textContent=notificationTypeLabels[notification.type]||notification.title;dateLabel.textContent=new Date(notification.created_at).toLocaleString("fr-FR");body.textContent=notification.body;copy.append(title,dateLabel);head.append(copy);card.append(head,body);
-    if(!notification.read_at){const button=document.createElement("button");button.className="button outline";button.textContent="Marquer comme lu";button.onclick=async()=>{button.disabled=true;try{await ClairApi.markNotificationRead(notification.id);await loadNotifications()}catch(error){toast(error.message)}};card.appendChild(button)}
+    if(!notification.read_at){const button=document.createElement("button");button.className="button outline";button.textContent="Marquer comme lu";button.onclick=async()=>{button.disabled=true;try{await ClairApi.markNotificationRead(notification.id);if(rootId==="coachDashboardNotifications")await loadCoachDashboard();else await loadNotifications()}catch(error){toast(error.message)}};card.appendChild(button)}
     root.appendChild(card);
   }
 }
@@ -133,6 +134,43 @@ async function reviewCoachReport(){
   if(!selectedCoachReport)return;
   $("reviewCoachReportBtn").disabled=true;$("coachReportError").textContent="";
   try{selectedCoachReport.report=await ClairApi.reviewStudentReport(selectedCoachReport.studentId,selectedCoachReport.date);renderCoachReport(selectedCoachReport.report);toast("Rapport marqué comme relu")}catch(error){$("coachReportError").textContent=error.message}
+}
+const coachReportStatusLabel=status=>({completed:"Complété",reviewed:"Relu"}[status]||status);
+const dashboardDate=value=>value?new Date(`${value}T12:00:00`).toLocaleDateString("fr-FR"):"—";
+function addDashboardValue(root,label,value){
+  const item=document.createElement("div"),name=document.createElement("span"),content=document.createElement("strong");name.textContent=label;content.textContent=value;item.append(name,content);root.appendChild(item);
+}
+function renderCoachDashboard(dashboard,notifications){
+  const summary=dashboard.summary,metrics=$("coachDashboardMetrics");metrics.innerHTML="";
+  [["Élèves liés",summary.total_students],["Actifs sur 7 jours",summary.active_students_7],["Invitations en attente",summary.pending_invitations],["Rapports sur 7 jours",summary.completed_reports_7],["À consulter",summary.unreviewed_reports],["Notifications non lues",summary.unread_notifications]].forEach(([label,value])=>addDashboardValue(metrics,label,String(value)));
+  $("coachStudentCount").textContent=`${dashboard.students.length} élève${dashboard.students.length>1?"s":""}`;
+  const studentsRoot=$("coachDashboardStudents");studentsRoot.innerHTML="";
+  if(!dashboard.students.length)studentsRoot.innerHTML='<div class="empty-state">Aucun élève lié. Crée une invitation depuis Confidentialité.</div>';
+  for(const student of dashboard.students){
+    const card=document.createElement("article"),head=document.createElement("div"),avatar=document.createElement("span"),copy=document.createElement("div"),title=document.createElement("h3"),state=document.createElement("small"),permissions=document.createElement("p"),stats=document.createElement("div");
+    card.className="coach-student-card";head.className="coach-student-head";avatar.className="coach-student-avatar";avatar.textContent=student.student_name.split(/\s+/).map(part=>part[0]).join("").slice(0,2).toUpperCase();title.textContent=student.student_name;state.textContent=student.last_report?`${coachReportStatusLabel(student.last_report.status)} · ${dashboardDate(student.last_report.date)}`:"Aucun rapport finalisé accessible";copy.append(title,state);head.append(avatar,copy);permissions.className="coach-permission-copy";permissions.textContent=student.authorized_categories.length?`Autorisations : ${student.authorized_categories.map(category=>info[category]?.[0]||category).join(" · ")}`:"Aucune catégorie du journal autorisée";stats.className="coach-card-stats";
+    if(student.can_view_reports)addDashboardValue(stats,"Régularité",`${student.completed_days_7}/7 jours`);
+    if(student.last_weight)addDashboardValue(stats,"Dernier poids",`${student.last_weight.kg} kg · ${dashboardDate(student.last_weight.date)}`);
+    if(student.average_sleep_hours_7!=null)addDashboardValue(stats,"Sommeil moyen",`${student.average_sleep_hours_7} h`);
+    if(student.latest_activity)addDashboardValue(stats,"Dernière activité",`${student.latest_activity.title} · ${dashboardDate(student.latest_activity.date)}`);
+    if(student.unread_report_notifications)addDashboardValue(stats,"À lire",`${student.unread_report_notifications} notification${student.unread_report_notifications>1?"s":""}`);
+    card.append(head,permissions,stats);
+    if(student.can_view_reports&&!student.has_completed_report_today){const alert=document.createElement("p");alert.className="dashboard-alert";alert.textContent="Aucun rapport finalisé aujourd’hui.";card.appendChild(alert)}
+    if(student.last_report){const button=document.createElement("button");button.className="button outline";button.textContent="Consulter le dernier rapport";button.onclick=()=>openCoachReport(student,student.last_report.date);card.appendChild(button)}
+    studentsRoot.appendChild(card);
+  }
+  const reportsRoot=$("coachDashboardReports");reportsRoot.innerHTML="";
+  if(!dashboard.recent_reports.length)reportsRoot.textContent="Aucun rapport finalisé accessible.";
+  for(const report of dashboard.recent_reports){
+    const row=document.createElement("button"),copy=document.createElement("span"),status=document.createElement("small");row.className="dashboard-report-row";copy.textContent=`${report.student_name} · ${dashboardDate(report.date)}`;status.textContent=coachReportStatusLabel(report.status);row.append(copy,status);row.onclick=()=>openCoachReport(report,report.date);reportsRoot.appendChild(row);
+  }
+  renderNotifications(notifications,"coachDashboardNotifications");
+}
+async function loadCoachDashboard(){
+  if(accountContext?.role!=="coach"||!ClairApi.isAuthenticated())return;
+  $("refreshCoachDashboardBtn").disabled=true;$("coachDashboardError").textContent="";$("coachDashboardMetrics").textContent="Chargement…";$("coachDashboardStudents").textContent="Chargement…";$("coachDashboardReports").textContent="Chargement…";$("coachDashboardNotifications").textContent="Chargement…";
+  try{const [dashboard,notifications]=await Promise.all([ClairApi.getCoachDashboard(),ClairApi.listNotifications(10)]);renderCoachDashboard(dashboard,notifications)}catch(error){$("coachDashboardError").textContent=error.message;$("coachDashboardMetrics").textContent="Dashboard temporairement indisponible."}
+  finally{$("refreshCoachDashboardBtn").disabled=false}
 }
 function relationshipCard(relationship,owner){
   const card=document.createElement("article"),head=document.createElement("div"),copy=document.createElement("div"),title=document.createElement("h4"),status=document.createElement("small"),summary=document.createElement("p");
@@ -576,7 +614,7 @@ async function loadPublicShare(token){
 }
 function trends(s){let ds=Object.values(s.days).filter(d=>d.entries?.length),avg=fn=>ds.length?round(ds.reduce((a,d)=>a+fn(d),0)/ds.length):0;$("trendCards").innerHTML=[["Jours renseignés",ds.length],["Calories moyennes",`${Math.round(avg(d=>totals(d).k))} kcal`],["Sommeil moyen",`${avg(d=>d.entries.find(e=>e.category==="sleep")?.values.hours||0)} h`]].map(x=>`<article><span>${x[0]}</span><strong>${x[1]}</strong><p>${ds.length<3?"Davantage de jours sont nécessaires pour interpréter une tendance.":"Calculé sur les journées renseignées."}</p></article>`).join("")}
 function move(n){let d=new Date(`${date()}T12:00:00`);d.setDate(d.getDate()+n);$("entryDate").value=d.toISOString().slice(0,10);render()}
-function nav(v){document.querySelectorAll(".view").forEach(x=>x.classList.add("hidden"));$(`${v}View`).classList.remove("hidden");document.querySelectorAll(".nav-link").forEach(x=>x.classList.toggle("active",x.dataset.view===v));if(v==="privacy"){loadShareLinks();loadNotifications()}}
+function nav(v){document.querySelectorAll(".view").forEach(x=>x.classList.add("hidden"));$(`${v}View`).classList.remove("hidden");document.querySelectorAll(".nav-link").forEach(x=>x.classList.toggle("active",x.dataset.view===v));if(v==="privacy"){loadShareLinks();loadNotifications()}else if(v==="coachDashboard")loadCoachDashboard()}
 function productNutritionLabel(product){
   const value=(number,unit)=>number==null?"?":`${round(number)} ${unit}`;
   return`${value(product.calories_100g,"kcal")} · ${value(product.protein_100g,"g prot.")} · ${value(product.carbohydrates_100g,"g gluc.")} · ${value(product.fat_100g,"g lip.")} / 100 g`;
@@ -786,6 +824,7 @@ $("manageProfileBtn").onclick=openProfile;$("closeProfile").onclick=()=>$("profi
 $("aboutBtn").onclick=()=>$("aboutDialog").showModal();$("closeAbout").onclick=()=>$("aboutDialog").close();
 $("createCoachInviteBtn").onclick=createCoachInvitation;$("copyCoachInviteBtn").onclick=async()=>{await navigator.clipboard.writeText($("coachInviteLink").value);toast("Lien d’invitation copié")};$("refreshConnectionsBtn").onclick=loadConnections;
 $("refreshNotificationsBtn").onclick=loadNotifications;$("closeCoachReport").onclick=()=>$("coachReportDialog").close();$("reviewCoachReportBtn").onclick=reviewCoachReport;
+$("refreshCoachDashboardBtn").onclick=loadCoachDashboard;
 $("closeInvitation").onclick=()=>$("invitationDialog").close();$("acceptInvitationBtn").onclick=acceptInvitation;$("declineInvitationBtn").onclick=declineInvitation;
 $("syncNowBtn").onclick=()=>syncAll();$("disableSyncBtn").onclick=()=>{localStorage.setItem(SYNC_KEY,"no");lastSyncMessage="Synchronisation désactivée — les données distantes sont conservées";lastSyncError=false;updateAccountUi();toast("Synchronisation désactivée")};
 $("logoutBtn").onclick=()=>{ClairApi.logout();accountContext=null;localStorage.setItem(SYNC_KEY,"no");lastSyncMessage="Déconnecté — aucune donnée locale supprimée";lastSyncError=false;updateAccountUi();toast("Déconnexion réussie")};

@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Clair Health Journal API
-  version: 1.6.0
+  version: 1.7.0
   description: API privée du journal Clair. Le schéma exécutable complet est servi sur /openapi.json.
   contact:
     name: Euloge Junior MABIALA
@@ -131,13 +131,20 @@ paths:
       responses:
         "200": { description: Relation révoquée }
         "404": { description: Relation indisponible }
+  /v1/coach/dashboard:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: Lire le dashboard calculé du coach
+      responses:
+        "200": { description: Élèves liés, rapports finalisés et métriques autorisées }
+        "403": { description: Rôle coach requis }
   /v1/coach/students/{student_id}/days/{day_date}:
     get:
       security: [{ bearerAuth: [] }]
       summary: Lire une journée filtrée par la relation et les permissions
       responses:
-        "200": { description: Entrées et totaux limités aux catégories autorisées }
-        "404": { description: Élève, relation ou journée indisponible }
+        "200": { description: Rapport finalisé limité aux catégories autorisées }
+        "404": { description: Élève, relation, permission ou rapport finalisé indisponible }
   /v1/coach/students/{student_id}/reports/{day_date}/review:
     post:
       security: [{ bearerAuth: [] }]

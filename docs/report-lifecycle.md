@@ -33,6 +33,10 @@ Le rôle `coach` ne suffit jamais. Le serveur exige simultanément :
 Une relation révoquée, une absence de permission, un autre élève ou un rapport
 encore modifiable produisent un refus contrôlé.
 
+Le contenu d’un rapport `draft` ou `reopened` est également exclu du dashboard
+et des lectures coach. Il redevient consultable uniquement après une nouvelle
+complétion explicite par l’élève.
+
 ## Notifications
 
 Les notifications sont créées côté serveur dans la même transaction que

@@ -155,7 +155,8 @@ def test_openapi_schema_contains_public_routes():
     assert "/v1/invitations/accept" in schema["paths"]
     assert "/v1/reports/{day_date}/complete" in schema["paths"]
     assert "/v1/notifications" in schema["paths"]
-    assert schema["info"]["version"] == "1.6.0"
+    assert "/v1/coach/dashboard" in schema["paths"]
+    assert schema["info"]["version"] == "1.7.0"
     assert schema["info"]["contact"]["name"] == "Euloge Junior MABIALA"
 
 
@@ -457,6 +458,13 @@ def test_relationship_permissions_isolation_replay_and_revocation(
             json={"token": created["token"], "permissions": {}},
         ).status_code
         == 404
+    )
+    assert (
+        client.post(
+            "/v1/reports/2026-07-26/complete",
+            headers=headers(student_token),
+        ).status_code
+        == 200
     )
 
     filtered = client.get(
@@ -790,6 +798,245 @@ def test_report_review_requires_permission_completion_and_active_relationship(
     )
     assert revoked.status_code == 200
     assert client.post(review_url, headers=headers(coach_token)).status_code == 404
+
+
+def test_coach_dashboard_filters_students_reports_and_health_metrics(
+    client: TestClient,
+):
+    coach_token = register(client, "dashboard-coach@example.com")
+    unrelated_coach_token = register(client, "dashboard-other-coach@example.com")
+    student_token = register(client, "dashboard-student@example.com")
+    hidden_student_token = register(client, "dashboard-hidden@example.com")
+    with SessionLocal() as db:
+        assign_role(db, "dashboard-coach@example.com", "coach")
+        assign_role(db, "dashboard-other-coach@example.com", "coach")
+    dashboard_date = datetime.now(timezone.utc).date().isoformat()
+
+    first_invitation = client.post(
+        "/v1/coach/invitations",
+        headers=headers(coach_token),
+        json={"invited_email": "dashboard-student@example.com"},
+    ).json()
+    first_relationship = client.post(
+        "/v1/invitations/accept",
+        headers=headers(student_token),
+        json={
+            "token": first_invitation["token"],
+            "permissions": {
+                "can_view_activity": True,
+                "can_view_sleep": True,
+                "can_view_nutrition": False,
+                "can_view_weight": False,
+            },
+        },
+    ).json()
+    hidden_invitation = client.post(
+        "/v1/coach/invitations",
+        headers=headers(coach_token),
+        json={"invited_email": "dashboard-hidden@example.com"},
+    ).json()
+    hidden_relationship = client.post(
+        "/v1/invitations/accept",
+        headers=headers(hidden_student_token),
+        json={"token": hidden_invitation["token"], "permissions": {}},
+    )
+    assert hidden_relationship.status_code == 200
+    pending_invitation = client.post(
+        "/v1/coach/invitations",
+        headers=headers(coach_token),
+        json={"invited_email": "dashboard-pending@example.com"},
+    )
+    assert pending_invitation.status_code == 201
+
+    entries = [
+        (
+            student_token,
+            "dashboard-food-entry-01",
+            {
+                **food_payload(),
+                "date": dashboard_date,
+                "title": "Repas strictement privé",
+                "source": "Secret nutritionnel du dashboard",
+            },
+        ),
+        (
+            student_token,
+            "dashboard-sleep-entry-1",
+            {
+                "date": dashboard_date,
+                "category": "sleep",
+                "title": "Sommeil : 8 h",
+                "source": "Huit heures déclarées",
+                "values": {"hours": 8},
+                "estimated": False,
+                "confidence": "high",
+            },
+        ),
+        (
+            student_token,
+            "dashboard-activity-001",
+            {
+                "date": dashboard_date,
+                "category": "activity",
+                "title": "Course : 45 minutes",
+                "source": "Course déclarée",
+                "values": {"minutes": 45},
+                "estimated": False,
+                "confidence": "high",
+            },
+        ),
+        (
+            student_token,
+            "dashboard-weight-entry1",
+            {
+                "date": dashboard_date,
+                "category": "weight",
+                "title": "Poids privé : 74 kg",
+                "source": "Poids déclaré",
+                "values": {"kg": 74},
+                "estimated": False,
+                "confidence": "high",
+            },
+        ),
+        (
+            hidden_student_token,
+            "dashboard-hidden-food01",
+            {
+                **food_payload(),
+                "date": dashboard_date,
+                "title": "Donnée élève sans permission",
+                "source": "Ne doit jamais apparaître",
+            },
+        ),
+    ]
+    for token, key, payload in entries:
+        assert (
+            client.post(
+                "/v1/entries",
+                headers=headers(token, key),
+                json=payload,
+            ).status_code
+            == 201
+        )
+    assert (
+        client.get(
+            f"/v1/coach/students/{first_relationship['student_id']}"
+            f"/days/{dashboard_date}",
+            headers=headers(coach_token),
+        ).status_code
+        == 404
+    )
+    assert (
+        client.post(
+            f"/v1/reports/{dashboard_date}/complete",
+            headers=headers(student_token),
+        ).status_code
+        == 200
+    )
+    assert (
+        client.post(
+            f"/v1/reports/{dashboard_date}/complete",
+            headers=headers(hidden_student_token),
+        ).status_code
+        == 200
+    )
+
+    dashboard = client.get(
+        "/v1/coach/dashboard", headers=headers(coach_token)
+    )
+    assert dashboard.status_code == 200
+    body = dashboard.json()
+    assert body["summary"]["total_students"] == 2
+    assert body["summary"]["active_students_7"] == 1
+    assert body["summary"]["pending_invitations"] == 1
+    assert body["summary"]["completed_reports_7"] == 1
+    assert body["summary"]["unreviewed_reports"] == 1
+    assert body["summary"]["unread_notifications"] >= 1
+    assert len(body["recent_reports"]) == 1
+    assert body["recent_reports"][0]["student_id"] == first_relationship["student_id"]
+
+    cards = {card["student_id"]: card for card in body["students"]}
+    visible_card = cards[first_relationship["student_id"]]
+    assert visible_card["authorized_categories"] == ["activity", "sleep"]
+    assert visible_card["completed_days_7"] == 1
+    assert visible_card["has_completed_report_today"] is True
+    assert visible_card["average_sleep_hours_7"] == 8
+    assert visible_card["latest_activity"]["title"] == "Course : 45 minutes"
+    assert visible_card["last_weight"] is None
+    hidden_card = cards[hidden_relationship.json()["student_id"]]
+    assert hidden_card["can_view_reports"] is False
+    assert hidden_card["last_report"] is None
+    assert hidden_card["completed_days_7"] is None
+    encoded = json.dumps(body, ensure_ascii=False)
+    assert "Secret nutritionnel du dashboard" not in encoded
+    assert "Repas strictement privé" not in encoded
+    assert "Poids privé" not in encoded
+    assert "Donnée élève sans permission" not in encoded
+
+    updated_permissions = first_relationship["permissions"]
+    updated_permissions["can_view_weight"] = True
+    assert (
+        client.put(
+            f"/v1/student/relationships/{first_relationship['id']}/permissions",
+            headers=headers(student_token),
+            json=updated_permissions,
+        ).status_code
+        == 200
+    )
+    updated_dashboard = client.get(
+        "/v1/coach/dashboard", headers=headers(coach_token)
+    ).json()
+    updated_card = next(
+        card
+        for card in updated_dashboard["students"]
+        if card["student_id"] == first_relationship["student_id"]
+    )
+    assert updated_card["last_weight"]["kg"] == 74
+    assert updated_card["last_weight"]["date"] == dashboard_date
+
+    completion_notifications = [
+        item
+        for item in client.get(
+            "/v1/notifications", headers=headers(coach_token)
+        ).json()
+        if item["type"] == "student_report_completed"
+    ]
+    assert len(completion_notifications) == 1
+    assert (
+        client.get(
+            "/v1/coach/dashboard", headers=headers(student_token)
+        ).status_code
+        == 403
+    )
+    unrelated_dashboard = client.get(
+        "/v1/coach/dashboard", headers=headers(unrelated_coach_token)
+    )
+    assert unrelated_dashboard.status_code == 200
+    assert unrelated_dashboard.json()["summary"]["total_students"] == 0
+    assert unrelated_dashboard.json()["students"] == []
+
+    reviewed = client.post(
+        f"/v1/coach/students/{first_relationship['student_id']}"
+        f"/reports/{dashboard_date}/review",
+        headers=headers(coach_token),
+    )
+    assert reviewed.status_code == 200
+    assert (
+        client.get(
+            "/v1/coach/dashboard", headers=headers(coach_token)
+        ).json()["summary"]["unreviewed_reports"]
+        == 0
+    )
+    revoked = client.post(
+        f"/v1/student/relationships/{first_relationship['id']}/revoke",
+        headers=headers(student_token),
+    )
+    assert revoked.status_code == 200
+    after_revoke = client.get(
+        "/v1/coach/dashboard", headers=headers(coach_token)
+    ).json()
+    assert after_revoke["summary"]["total_students"] == 1
+    assert after_revoke["recent_reports"] == []
 
 
 def test_entry_idempotency_and_totals(client: TestClient):

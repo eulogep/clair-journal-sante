@@ -2,7 +2,7 @@
 
 Backend FastAPI du journal santé privé.
 
-Version 1.6.0 — Developed by Euloge Junior MABIALA.
+Version 1.7.0 — Developed by Euloge Junior MABIALA.
 
 ## Développement rapide avec SQLite
 
@@ -56,6 +56,17 @@ est acceptée et qu’au moins une permission de lecture reste active.
 Les notifications sont créées côté serveur, ne contiennent aucune donnée de
 santé et sont accessibles uniquement à leur destinataire via
 `GET /v1/notifications`.
+
+## Dashboard coach
+
+`GET /v1/coach/dashboard` agrège les relations acceptées, invitations,
+notifications et rapports finalisés. Le rôle coach est obligatoire, mais ne
+suffit pas : chaque métrique est calculée uniquement pour les élèves liés et
+selon leurs permissions actuelles.
+
+Un rapport `draft` ou `reopened` n’est jamais exposé au coach. Les objectifs,
+tâches, commentaires et photos ne sont pas simulés par ce endpoint ; ils seront
+ajoutés avec leurs modèles dédiés.
 
 ## PostgreSQL avec Docker
 

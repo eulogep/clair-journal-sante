@@ -2,7 +2,7 @@
 
 Prototype PWA local d’un journal santé intelligent.
 
-Version 1.6.0 — Developed by Euloge Junior MABIALA.
+Version 1.7.0 — Developed by Euloge Junior MABIALA.
 
 Le dépôt contient aussi un backend FastAPI dans `apps/api`, avec comptes locaux de développement, isolation des utilisateurs, audit et idempotence persistante.
 
@@ -28,6 +28,7 @@ Le dépôt contient aussi un backend FastAPI dans `apps/api`, avec comptes locau
 - Relations coach–élève révocables et permissions par catégorie contrôlées par l’élève
 - Rapports quotidiens en brouillon, complétés, relus ou rouverts avec horodatages
 - Notifications internes minimales et relecture réservée au coach lié et autorisé
+- Dashboard coach mobile avec élèves liés, rapports finalisés et métriques autorisées
 - Recherche explicite et code-barres Open Food Facts avec cache serveur
 - Scan caméra des codes-barres EAN/UPC sur les navigateurs compatibles
 - Produits favoris synchronisés avec portion habituelle

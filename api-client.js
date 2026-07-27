@@ -99,6 +99,7 @@
     },
     async listCoachRelationships() { return request("/v1/coach/relationships"); },
     async listStudentRelationships() { return request("/v1/student/relationships"); },
+    async getCoachDashboard() { return request("/v1/coach/dashboard"); },
     async updateCoachPermissions(relationshipId, permissions) {
       return request(`/v1/student/relationships/${encodeURIComponent(relationshipId)}/permissions`, {
         method: "PUT",

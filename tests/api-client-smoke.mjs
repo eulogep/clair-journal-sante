@@ -68,6 +68,15 @@ const context = {
       updated_at: "2026-07-27T11:00:00Z"
     });
     if (url.endsWith("/v1/student/relationships")) return response(200, []);
+    if (url.endsWith("/v1/coach/dashboard")) return response(200, {
+      generated_at: "2026-07-27T12:00:00Z",
+      summary: {
+        total_students: 1, active_students_7: 1, pending_invitations: 0,
+        completed_reports_7: 1, unreviewed_reports: 1, unread_notifications: 1
+      },
+      students: [],
+      recent_reports: []
+    });
     if (url.endsWith("/v1/notifications?limit=50")) return response(200, []);
     if (url.endsWith("/v1/notifications/notification-1/read")) return response(200, {
       id: "notification-1", type: "student_report_completed", title: "Rapport complété",
@@ -197,6 +206,7 @@ const acceptedRelationship = await api.acceptCoachInvitation(
 );
 assert.equal(acceptedRelationship.permissions.can_view_nutrition, true);
 assert.deepEqual(await api.listStudentRelationships(), []);
+assert.equal((await api.getCoachDashboard()).summary.total_students, 1);
 assert.deepEqual(await api.listNotifications(), []);
 assert.equal((await api.markNotificationRead("notification-1")).read_at, "2026-07-27T12:00:00Z");
 assert.equal((await api.completeReport("2026-07-26")).status, "completed");

@@ -1,13 +1,13 @@
 <!doctype html>
 <html lang="fr">
 <head>
-  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#f7f4ed"><meta name="referrer" content="no-referrer"><meta name="author" content="Euloge Junior MABIALA"><meta name="application-version" content="1.6.0">
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#f7f4ed"><meta name="referrer" content="no-referrer"><meta name="author" content="Euloge Junior MABIALA"><meta name="application-version" content="1.7.0">
   <title>Clair — Journal santé privé</title><link rel="manifest" href="manifest.webmanifest"><link rel="stylesheet" href="styles.css"><link rel="stylesheet" href="share.css">
 </head>
 <body>
   <header class="topbar">
     <a class="brand" href="#"><span class="brand-mark">C</span>Clair</a>
-    <nav><button class="nav-link active" data-view="journal">Journal</button><button class="nav-link" data-view="trends">Tendances</button><button class="nav-link" data-view="privacy">Confidentialité</button></nav>
+    <nav><button class="nav-link active" data-view="journal">Journal</button><button id="coachDashboardNav" class="nav-link hidden" data-view="coachDashboard">Élèves</button><button class="nav-link" data-view="trends">Tendances</button><button class="nav-link" data-view="privacy">Confidentialité</button></nav>
     <div class="header-actions"><span id="storageMode" class="private-pill"><span></span> Privé sur cet appareil</span><button id="accountBtn" class="button ghost">Se connecter</button><button id="installBtn" class="button ghost" hidden>Installer</button></div>
   </header>
   <main>
@@ -43,6 +43,23 @@
       </div>
     </section>
     <section id="trendsView" class="view hidden page"><p class="eyebrow">TENDANCES</p><h1>Prendre du recul.</h1><p class="lead">Des tendances prudentes apparaissent seulement quand plusieurs jours sont renseignés.</p><div id="trendCards" class="trend-grid"></div></section>
+    <section id="coachDashboardView" class="view hidden page">
+      <div class="dashboard-heading">
+        <div><p class="eyebrow">ESPACE COACH</p><h1>Suivre avec mesure.</h1><p class="lead">Uniquement les rapports finalisés et les catégories autorisées par chaque élève.</p></div>
+        <button id="refreshCoachDashboardBtn" class="button outline">Actualiser</button>
+      </div>
+      <div id="coachDashboardMetrics" class="coach-metric-grid"></div>
+      <section class="dashboard-section">
+        <div class="section-title"><h2>Élèves liés</h2><span id="coachStudentCount" class="count">0 élève</span></div>
+        <div id="coachDashboardStudents" class="coach-student-grid"></div>
+      </section>
+      <div class="coach-dashboard-columns">
+        <section class="dashboard-section"><div class="section-title"><h2>Rapports récents</h2></div><div id="coachDashboardReports" class="dashboard-list"></div></section>
+        <section class="dashboard-section"><div class="section-title"><h2>Notifications</h2></div><div id="coachDashboardNotifications" class="dashboard-list"></div></section>
+      </div>
+      <p id="coachDashboardError" class="notice" role="alert"></p>
+      <p class="share-help">Les objectifs, tâches, commentaires et photos seront ajoutés dans leurs phases dédiées. Aucun indicateur médical n’est produit.</p>
+    </section>
     <section id="privacyView" class="view hidden page">
       <p class="eyebrow">CONFIDENTIALITÉ</p><h1>Tu gardes le contrôle.</h1><p class="lead">Le journal reste local par défaut. Un compte et la synchronisation ne sont activés qu’à ta demande.</p>
       <div class="privacy-grid"><article><span>01</span><h2>Local par défaut</h2><p>Le journal est conservé dans le stockage de ce navigateur.</p></article><article><span>02</span><h2>Partage explicite</h2><p>Le bilan n’est partagé que lorsque tu le demandes.</p></article><article><span>03</span><h2>Suppression simple</h2><p>Une entrée ou l’intégralité du journal peut être supprimée.</p></article></div>
@@ -99,7 +116,7 @@
       </section>
     </section>
   </main>
-  <footer class="app-footer"><span>Developed by Euloge Junior MABIALA</span><button id="aboutBtn" type="button">À propos</button><span>Version 1.6.0</span></footer>
+  <footer class="app-footer"><span>Developed by Euloge Junior MABIALA</span><button id="aboutBtn" type="button">À propos</button><span>Version 1.7.0</span></footer>
   <dialog id="profileDialog" class="profile-dialog">
     <button id="closeProfile" class="dialog-close" aria-label="Fermer">×</button>
     <p class="eyebrow">PROFIL DU COMPTE</p>
@@ -141,7 +158,7 @@
     <p class="eyebrow">À PROPOS</p>
     <h2>Clair — Journal santé privé</h2>
     <p>Clair aide à structurer un journal personnel de santé et de bien-être. Il ne réalise aucun diagnostic et ne remplace pas un professionnel de santé.</p>
-    <p><strong>Version 1.6.0</strong></p>
+    <p><strong>Version 1.7.0</strong></p>
     <p>Developed by Euloge Junior MABIALA</p>
   </dialog>
   <dialog id="invitationDialog" class="invitation-dialog">

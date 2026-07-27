@@ -609,6 +609,56 @@ class CoachDayResponse(BaseModel):
     reopened_at: datetime | None
 
 
+class CoachReportSummary(BaseModel):
+    student_id: str
+    student_name: str
+    date: date
+    status: Literal["completed", "reviewed"]
+    completed_at: datetime | None
+    reviewed_at: datetime | None
+
+
+class CoachWeightSummary(BaseModel):
+    date: date
+    kg: float
+
+
+class CoachActivitySummary(BaseModel):
+    date: date
+    title: str
+
+
+class CoachStudentDashboardCard(BaseModel):
+    relationship_id: str
+    student_id: str
+    student_name: str
+    authorized_categories: list[str]
+    can_view_reports: bool
+    last_report: CoachReportSummary | None
+    completed_days_7: int | None
+    has_completed_report_today: bool | None
+    last_weight: CoachWeightSummary | None
+    average_sleep_hours_7: float | None
+    latest_activity: CoachActivitySummary | None
+    unread_report_notifications: int
+
+
+class CoachDashboardSummary(BaseModel):
+    total_students: int
+    active_students_7: int
+    pending_invitations: int
+    completed_reports_7: int
+    unreviewed_reports: int
+    unread_notifications: int
+
+
+class CoachDashboardResponse(BaseModel):
+    generated_at: datetime
+    summary: CoachDashboardSummary
+    students: list[CoachStudentDashboardCard]
+    recent_reports: list[CoachReportSummary]
+
+
 class NotificationResponse(BaseModel):
     id: str
     recipient_id: str

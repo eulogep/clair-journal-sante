@@ -5,8 +5,8 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from .coaching import (
-    CATEGORY_PERMISSION,
     accepted_coach_relationship,
+    relationship_can_view_report,
     require_role,
 )
 from .dependencies import CurrentUser, DbSession
@@ -18,7 +18,6 @@ from .models import (
     utcnow,
 )
 from .schemas import (
-    CoachStudentPermissions,
     DayResponse,
     NotificationResponse,
 )
@@ -62,7 +61,10 @@ def complete_report_record(
         )
     ).all()
     for relationship in relationships:
-        if relationship.coach.role == "coach":
+        if (
+            relationship.coach.role == "coach"
+            and relationship_can_view_report(relationship)
+        ):
             upsert_notification(
                 db,
                 recipient_id=relationship.coach_id,
@@ -136,13 +138,7 @@ def review_student_report(
 ) -> DayResponse:
     require_role(user, "coach")
     relationship = accepted_coach_relationship(db, user.id, student_id)
-    permissions = CoachStudentPermissions.model_validate(
-        relationship.permissions
-    ).model_dump()
-    if not any(
-        permissions.get(permission)
-        for permission in set(CATEGORY_PERMISSION.values())
-    ):
+    if not relationship_can_view_report(relationship):
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Rapport indisponible",

@@ -50,6 +50,7 @@ CATEGORY_PERMISSION = {
     "symptom": "can_view_symptoms",
     "note": "can_view_notes",
 }
+REPORT_VIEW_PERMISSIONS = frozenset(CATEGORY_PERMISSION.values())
 
 
 def require_role(user: User, expected: str) -> None:
@@ -58,6 +59,17 @@ def require_role(user: User, expected: str) -> None:
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Action non autorisée pour ce compte",
         )
+
+
+def relationship_can_view_report(
+    relationship: CoachStudentRelationship,
+) -> bool:
+    permissions = CoachStudentPermissions.model_validate(
+        relationship.permissions
+    ).model_dump()
+    return any(
+        permissions.get(permission) for permission in REPORT_VIEW_PERMISSIONS
+    )
 
 
 def aware(value: datetime) -> datetime:
@@ -563,7 +575,11 @@ def read_authorized_student_day(
         relationship.permissions
     ).model_dump()
     day = get_owned_day(db, student_id, day_date)
-    if day is None:
+    if (
+        day is None
+        or day.status not in {"completed", "reviewed"}
+        or not relationship_can_view_report(relationship)
+    ):
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Journée indisponible",
