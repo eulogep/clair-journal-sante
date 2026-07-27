@@ -64,6 +64,21 @@ class User(Base):
     student_profile: Mapped["StudentProfile | None"] = relationship(
         back_populates="user", cascade="all, delete-orphan", uselist=False
     )
+    coach_invitations: Mapped[list["CoachInvitation"]] = relationship(
+        back_populates="coach",
+        cascade="all, delete-orphan",
+        foreign_keys="CoachInvitation.coach_id",
+    )
+    coached_relationships: Mapped[list["CoachStudentRelationship"]] = relationship(
+        back_populates="coach",
+        cascade="all, delete-orphan",
+        foreign_keys="CoachStudentRelationship.coach_id",
+    )
+    student_relationships: Mapped[list["CoachStudentRelationship"]] = relationship(
+        back_populates="student",
+        cascade="all, delete-orphan",
+        foreign_keys="CoachStudentRelationship.student_id",
+    )
 
 
 class CoachProfile(Base):
@@ -129,6 +144,116 @@ class StudentProfile(Base):
         DateTime(timezone=True), default=utcnow, onupdate=utcnow
     )
     user: Mapped[User] = relationship(back_populates="student_profile")
+
+
+class CoachInvitation(Base):
+    __tablename__ = "coach_invitations"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uuid4)
+    coach_id: Mapped[str] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), index=True
+    )
+    invited_email: Mapped[str] = mapped_column(String(320), index=True)
+    invited_first_name: Mapped[str | None] = mapped_column(
+        String(100), nullable=True
+    )
+    invited_last_name: Mapped[str | None] = mapped_column(
+        String(100), nullable=True
+    )
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True, index=True)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+    accepted_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    declined_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    revoked_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow
+    )
+    coach: Mapped[User] = relationship(
+        back_populates="coach_invitations", foreign_keys=[coach_id]
+    )
+
+
+class CoachStudentRelationship(Base):
+    __tablename__ = "coach_student_relationships"
+    __table_args__ = (
+        UniqueConstraint("coach_id", "student_id", name="uq_coach_student_pair"),
+        CheckConstraint(
+            "status IN ('pending', 'accepted', 'declined', 'revoked')",
+            name="ck_coach_student_relationship_status",
+        ),
+        CheckConstraint(
+            "coach_id <> student_id", name="ck_coach_student_relationship_distinct"
+        ),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uuid4)
+    coach_id: Mapped[str] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), index=True
+    )
+    student_id: Mapped[str] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), index=True
+    )
+    status: Mapped[str] = mapped_column(String(16), default="accepted", index=True)
+    invited_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    accepted_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    declined_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    revoked_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, onupdate=utcnow
+    )
+    coach: Mapped[User] = relationship(
+        back_populates="coached_relationships", foreign_keys=[coach_id]
+    )
+    student: Mapped[User] = relationship(
+        back_populates="student_relationships", foreign_keys=[student_id]
+    )
+    permissions: Mapped["CoachStudentPermission"] = relationship(
+        back_populates="relationship",
+        cascade="all, delete-orphan",
+        uselist=False,
+    )
+
+
+class CoachStudentPermission(Base):
+    __tablename__ = "coach_student_permissions"
+
+    relationship_id: Mapped[str] = mapped_column(
+        ForeignKey("coach_student_relationships.id", ondelete="CASCADE"),
+        primary_key=True,
+    )
+    can_view_nutrition: Mapped[bool] = mapped_column(Boolean, default=False)
+    can_view_activity: Mapped[bool] = mapped_column(Boolean, default=False)
+    can_view_hydration: Mapped[bool] = mapped_column(Boolean, default=False)
+    can_view_sleep: Mapped[bool] = mapped_column(Boolean, default=False)
+    can_view_weight: Mapped[bool] = mapped_column(Boolean, default=False)
+    can_view_wellbeing: Mapped[bool] = mapped_column(Boolean, default=False)
+    can_view_digestion: Mapped[bool] = mapped_column(Boolean, default=False)
+    can_view_symptoms: Mapped[bool] = mapped_column(Boolean, default=False)
+    can_view_notes: Mapped[bool] = mapped_column(Boolean, default=False)
+    can_view_progress_photos: Mapped[bool] = mapped_column(Boolean, default=False)
+    can_comment: Mapped[bool] = mapped_column(Boolean, default=False)
+    can_assign_goals: Mapped[bool] = mapped_column(Boolean, default=False)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, onupdate=utcnow
+    )
+    relationship: Mapped[CoachStudentRelationship] = relationship(
+        back_populates="permissions"
+    )
 
 
 class Day(Base):

@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="fr">
 <head>
-  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#f7f4ed"><meta name="referrer" content="no-referrer"><meta name="author" content="Euloge Junior MABIALA"><meta name="application-version" content="1.4.0">
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#f7f4ed"><meta name="referrer" content="no-referrer"><meta name="author" content="Euloge Junior MABIALA"><meta name="application-version" content="1.5.0">
   <title>Clair — Journal santé privé</title><link rel="manifest" href="manifest.webmanifest"><link rel="stylesheet" href="styles.css"><link rel="stylesheet" href="share.css">
 </head>
 <body>
@@ -62,9 +62,37 @@
         <button id="refreshShareLinksBtn" class="button outline">Actualiser les liens</button>
         <div id="shareLinksList" class="share-links-list">Connecte-toi pour gérer les liens.</div>
       </section>
+      <section id="connectionPanel" class="sync-panel connection-management hidden">
+        <p class="eyebrow">RELATION COACH–ÉLÈVE</p>
+        <h2>Accès explicites et révocables</h2>
+        <p>Une relation ne permet de voir que les catégories autorisées par l’élève. La révocation prend effet immédiatement.</p>
+        <section id="coachConnectionFields" class="hidden">
+          <h3>Ajouter un élève</h3>
+          <div class="profile-grid">
+            <label>Prénom<input id="coachInviteFirstName" maxlength="100" autocomplete="off"></label>
+            <label>Nom<input id="coachInviteLastName" maxlength="100" autocomplete="off"></label>
+            <label>Adresse e-mail<input id="coachInviteEmail" type="email" maxlength="320" autocomplete="off"></label>
+            <label>Expiration<select id="coachInviteExpiry"><option value="1">1 jour</option><option value="7" selected>7 jours</option><option value="30">30 jours</option></select></label>
+          </div>
+          <p id="coachInviteError" class="notice" role="alert"></p>
+          <button id="createCoachInviteBtn" class="button primary">Créer l’invitation</button>
+          <div id="coachInviteResult" class="share-link-result hidden">
+            <label>Lien affiché une seule fois<input id="coachInviteLink" readonly></label>
+            <button id="copyCoachInviteBtn" class="button outline">Copier le lien</button>
+          </div>
+          <h3>Invitations</h3><div id="coachInvitationsList" class="relationship-list"></div>
+          <h3>Élèves liés</h3><div id="coachRelationshipsList" class="relationship-list"></div>
+        </section>
+        <section id="studentConnectionFields" class="hidden">
+          <h3>Mes coachs</h3>
+          <p>Tu es la seule personne autorisée à augmenter ou réduire ces permissions.</p>
+          <div id="studentRelationshipsList" class="relationship-list"></div>
+        </section>
+        <button id="refreshConnectionsBtn" class="button outline">Actualiser</button>
+      </section>
     </section>
   </main>
-  <footer class="app-footer"><span>Developed by Euloge Junior MABIALA</span><button id="aboutBtn" type="button">À propos</button><span>Version 1.4.0</span></footer>
+  <footer class="app-footer"><span>Developed by Euloge Junior MABIALA</span><button id="aboutBtn" type="button">À propos</button><span>Version 1.5.0</span></footer>
   <dialog id="profileDialog" class="profile-dialog">
     <button id="closeProfile" class="dialog-close" aria-label="Fermer">×</button>
     <p class="eyebrow">PROFIL DU COMPTE</p>
@@ -106,8 +134,32 @@
     <p class="eyebrow">À PROPOS</p>
     <h2>Clair — Journal santé privé</h2>
     <p>Clair aide à structurer un journal personnel de santé et de bien-être. Il ne réalise aucun diagnostic et ne remplace pas un professionnel de santé.</p>
-    <p><strong>Version 1.4.0</strong></p>
+    <p><strong>Version 1.5.0</strong></p>
     <p>Developed by Euloge Junior MABIALA</p>
+  </dialog>
+  <dialog id="invitationDialog" class="invitation-dialog">
+    <button id="closeInvitation" class="dialog-close" aria-label="Fermer">×</button>
+    <p class="eyebrow">INVITATION COACH</p>
+    <h2 id="invitationTitle">Invitation sécurisée</h2>
+    <p id="invitationDetails">Connecte-toi avec l’adresse invitée pour consulter cette invitation.</p>
+    <fieldset id="invitationPermissions" class="share-options">
+      <legend>J’autorise ce coach à :</legend>
+      <label><input type="checkbox" data-coach-permission="can_view_nutrition"> Voir nutrition et repas</label>
+      <label><input type="checkbox" data-coach-permission="can_view_activity"> Voir l’activité</label>
+      <label><input type="checkbox" data-coach-permission="can_view_hydration"> Voir l’hydratation</label>
+      <label><input type="checkbox" data-coach-permission="can_view_sleep"> Voir le sommeil</label>
+      <label><input type="checkbox" data-coach-permission="can_view_weight"> Voir le poids</label>
+      <label><input type="checkbox" data-coach-permission="can_view_wellbeing"> Voir le bien-être</label>
+      <label><input type="checkbox" data-coach-permission="can_view_digestion"> Voir la digestion</label>
+      <label><input type="checkbox" data-coach-permission="can_view_symptoms"> Voir les symptômes déclarés</label>
+      <label><input type="checkbox" data-coach-permission="can_view_notes"> Voir les notes</label>
+      <label><input type="checkbox" data-coach-permission="can_view_progress_photos"> Voir les futures photos de progression</label>
+      <label><input type="checkbox" data-coach-permission="can_comment"> Ajouter des commentaires</label>
+      <label><input type="checkbox" data-coach-permission="can_assign_goals"> Proposer des objectifs</label>
+    </fieldset>
+    <p class="share-help">Toutes les permissions sont désactivées par défaut et peuvent être retirées plus tard.</p>
+    <p id="invitationError" class="notice" role="alert"></p>
+    <div class="dialog-actions"><button id="declineInvitationBtn" class="button danger">Refuser</button><button id="acceptInvitationBtn" class="button primary">Accepter avec ces permissions</button></div>
   </dialog>
   <dialog id="summaryDialog">
     <button id="closeSummary" class="dialog-close">×</button><p class="eyebrow">BILAN QUOTIDIEN</p><pre id="summaryText"></pre>

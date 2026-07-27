@@ -39,6 +39,35 @@ const context = {
         }
       });
     }
+    if (url.endsWith("/v1/coach/invitations/invite-1/revoke")) return response(200, {
+      id: "invite-1", invited_email: "student@example.com",
+      invited_first_name: "Alice", invited_last_name: "Test", status: "revoked",
+      expires_at: "2026-08-03T10:00:00Z", accepted_at: null, declined_at: null,
+      revoked_at: "2026-07-27T11:00:00Z", created_at: "2026-07-27T10:00:00Z"
+    });
+    if (url.endsWith("/v1/coach/invitations") && options.method === "POST") return response(201, {
+      id: "invite-1", invited_email: "student@example.com",
+      invited_first_name: "Alice", invited_last_name: "Test", status: "active",
+      expires_at: "2026-08-03T10:00:00Z", accepted_at: null, declined_at: null,
+      revoked_at: null, created_at: "2026-07-27T10:00:00Z",
+      token: "invitation-token-that-is-long-enough-0001",
+      url: "https://clair.example/#invite=invitation-token-that-is-long-enough-0001"
+    });
+    if (url.endsWith("/v1/coach/invitations")) return response(200, []);
+    if (url.endsWith("/v1/invitations/resolve")) return response(200, {
+      invited_first_name: "Alice", invited_last_name: "Test",
+      coach_name: "Coach Test", coach_professional_title: "Coach sportif",
+      expires_at: "2026-08-03T10:00:00Z"
+    });
+    if (url.endsWith("/v1/invitations/accept")) return response(200, {
+      id: "relationship-1", coach_id: "coach-1", student_id: "user-1",
+      coach_name: "Coach Test", student_name: "Alice", status: "accepted",
+      permissions: JSON.parse(options.body).permissions,
+      invited_at: "2026-07-27T10:00:00Z", accepted_at: "2026-07-27T11:00:00Z",
+      revoked_at: null, created_at: "2026-07-27T11:00:00Z",
+      updated_at: "2026-07-27T11:00:00Z"
+    });
+    if (url.endsWith("/v1/student/relationships")) return response(200, []);
     if (url.endsWith("/v1/agent/extract")) return response(200, {
       entries: [{
         date: "2026-07-26", timezone: "Europe/Paris", category: "sleep",
@@ -139,6 +168,19 @@ assert.equal(profile.first_name, "Alice");
 const profileCall = calls.at(-1);
 assert.equal(profileCall.options.method, "PUT");
 assert.equal(profileCall.options.headers.Authorization, "Bearer signed-token");
+const invitation = await api.createCoachInvitation({
+  invited_email: "student@example.com", invited_first_name: "Alice",
+  invited_last_name: "Test", expires_in_days: 7
+});
+assert.equal(invitation.status, "active");
+assert.deepEqual(await api.listCoachInvitations(), []);
+const resolvedInvitation = await api.resolveCoachInvitation(invitation.token);
+assert.equal(resolvedInvitation.coach_name, "Coach Test");
+const acceptedRelationship = await api.acceptCoachInvitation(
+  invitation.token, { can_view_nutrition: true }
+);
+assert.equal(acceptedRelationship.permissions.can_view_nutrition, true);
+assert.deepEqual(await api.listStudentRelationships(), []);
 
 const extraction = await api.extractJournal("J’ai dormi 8 h", "2026-07-26");
 assert.equal(extraction.provider, "openai");

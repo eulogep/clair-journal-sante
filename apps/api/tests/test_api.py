@@ -20,9 +20,16 @@ from app.database import Base, SessionLocal, engine
 from app.hardening import MemoryRateLimiter, RateLimitMiddleware
 from app.manage_roles import assign_role
 from app.main import app
-from app.models import AuditEvent, ProductCache, ShareLink
+from app.models import (
+    AuditEvent,
+    CoachInvitation,
+    CoachStudentRelationship,
+    ProductCache,
+    ShareLink,
+)
 from app.openfoodfacts import OpenFoodFactsUnavailable, get_open_food_facts_client
 from app.schemas import AgentExtractRequest
+from app.sharing import token_digest
 
 
 @pytest.fixture(autouse=True)
@@ -143,7 +150,9 @@ def test_openapi_schema_contains_public_routes():
     assert len(schema["paths"]) >= 8
     assert "/v1/entries" in schema["paths"]
     assert "/v1/me" in schema["paths"]
-    assert schema["info"]["version"] == "1.4.0"
+    assert "/v1/coach/invitations" in schema["paths"]
+    assert "/v1/invitations/accept" in schema["paths"]
+    assert schema["info"]["version"] == "1.5.0"
     assert schema["info"]["contact"]["name"] == "Euloge Junior MABIALA"
 
 
@@ -247,6 +256,295 @@ def test_profiles_are_isolated_between_users(client: TestClient):
     assert bob.status_code == 200
     assert bob.json()["student_profile"]["first_name"] is None
     assert bob.json()["student_profile"]["allergies"] == []
+
+
+def test_coach_invitation_creation_hashing_and_revocation(client: TestClient):
+    coach_token = register(client, "inviting-coach@example.com")
+    student_token = register(client, "invited-student@example.com")
+    with SessionLocal() as db:
+        assign_role(db, "inviting-coach@example.com", "coach")
+
+    assert (
+        client.post(
+            "/v1/coach/invitations",
+            headers=headers(student_token),
+            json={"invited_email": "other@example.com"},
+        ).status_code
+        == 403
+    )
+    created = client.post(
+        "/v1/coach/invitations",
+        headers=headers(coach_token),
+        json={
+            "invited_email": "invited-student@example.com",
+            "invited_first_name": "Alice",
+            "invited_last_name": "Test",
+            "expires_in_days": 7,
+        },
+    )
+    assert created.status_code == 201
+    invitation = created.json()
+    assert invitation["token"] not in invitation["id"]
+    assert invitation["url"].endswith(f"#invite={invitation['token']}")
+    with SessionLocal() as db:
+        stored = db.get(CoachInvitation, invitation["id"])
+        assert stored is not None
+        assert stored.token_hash == token_digest(invitation["token"])
+        assert stored.token_hash != invitation["token"]
+
+    listed = client.get(
+        "/v1/coach/invitations", headers=headers(coach_token)
+    )
+    assert listed.status_code == 200
+    assert "token" not in listed.json()[0]
+    duplicate = client.post(
+        "/v1/coach/invitations",
+        headers=headers(coach_token),
+        json={"invited_email": "invited-student@example.com"},
+    )
+    assert duplicate.status_code == 409
+
+    revoked = client.post(
+        f"/v1/coach/invitations/{invitation['id']}/revoke",
+        headers=headers(coach_token),
+    )
+    assert revoked.status_code == 200
+    assert revoked.json()["status"] == "revoked"
+    unavailable = client.post(
+        "/v1/invitations/resolve",
+        headers=headers(student_token),
+        json={"token": invitation["token"]},
+    )
+    assert unavailable.status_code == 404
+    assert unavailable.json()["detail"] == "Invitation indisponible"
+
+
+def test_invitation_expiration_email_binding_and_decline(client: TestClient):
+    coach_token = register(client, "expiry-coach@example.com")
+    invited_token = register(client, "expiry-student@example.com")
+    other_token = register(client, "other-student@example.com")
+    with SessionLocal() as db:
+        assign_role(db, "expiry-coach@example.com", "coach")
+
+    created = client.post(
+        "/v1/coach/invitations",
+        headers=headers(coach_token),
+        json={"invited_email": "expiry-student@example.com"},
+    ).json()
+    mismatched = client.post(
+        "/v1/invitations/resolve",
+        headers=headers(other_token),
+        json={"token": created["token"]},
+    )
+    assert mismatched.status_code == 404
+    resolved = client.post(
+        "/v1/invitations/resolve",
+        headers=headers(invited_token),
+        json={"token": created["token"]},
+    )
+    assert resolved.status_code == 200
+    declined = client.post(
+        "/v1/invitations/decline",
+        headers=headers(invited_token),
+        json={"token": created["token"]},
+    )
+    assert declined.status_code == 200
+    assert declined.json()["status"] == "declined"
+    assert (
+        client.post(
+            "/v1/invitations/accept",
+            headers=headers(invited_token),
+            json={"token": created["token"], "permissions": {}},
+        ).status_code
+        == 404
+    )
+
+    expiring = client.post(
+        "/v1/coach/invitations",
+        headers=headers(coach_token),
+        json={"invited_email": "expiry-student@example.com"},
+    ).json()
+    with SessionLocal() as db:
+        stored = db.get(CoachInvitation, expiring["id"])
+        assert stored is not None
+        stored.expires_at = datetime.now(timezone.utc) - timedelta(seconds=1)
+        db.commit()
+    expired = client.post(
+        "/v1/invitations/accept",
+        headers=headers(invited_token),
+        json={"token": expiring["token"], "permissions": {}},
+    )
+    assert expired.status_code == 404
+
+
+def test_relationship_permissions_isolation_replay_and_revocation(
+    client: TestClient,
+):
+    coach_token = register(client, "relationship-coach@example.com")
+    unrelated_coach_token = register(client, "unrelated-coach@example.com")
+    student_token = register(client, "relationship-student@example.com")
+    other_student_token = register(client, "unrelated-student@example.com")
+    with SessionLocal() as db:
+        assign_role(db, "relationship-coach@example.com", "coach")
+        assign_role(db, "unrelated-coach@example.com", "coach")
+
+    food = client.post(
+        "/v1/entries",
+        headers=headers(student_token, "relationship-food-0001"),
+        json=food_payload(),
+    )
+    assert food.status_code == 201
+    sleep_payload = {
+        "date": "2026-07-26",
+        "category": "sleep",
+        "title": "Sommeil : 8 h",
+        "source": "J’ai dormi huit heures",
+        "values": {"hours": 8},
+        "estimated": False,
+        "confidence": "high",
+    }
+    assert (
+        client.post(
+            "/v1/entries",
+            headers=headers(student_token, "relationship-sleep-0001"),
+            json=sleep_payload,
+        ).status_code
+        == 201
+    )
+
+    created = client.post(
+        "/v1/coach/invitations",
+        headers=headers(coach_token),
+        json={"invited_email": "relationship-student@example.com"},
+    ).json()
+    with SessionLocal() as db:
+        student = db.scalar(
+            select(CoachStudentRelationship).where(
+                CoachStudentRelationship.student_id == "impossible"
+            )
+        )
+        assert student is None
+
+    student_me = client.get("/v1/me", headers=headers(student_token)).json()
+    before_acceptance = client.get(
+        f"/v1/coach/students/{student_me['id']}/days/2026-07-26",
+        headers=headers(coach_token),
+    )
+    assert before_acceptance.status_code == 404
+
+    accepted = client.post(
+        "/v1/invitations/accept",
+        headers=headers(student_token),
+        json={
+            "token": created["token"],
+            "permissions": {
+                "can_view_nutrition": False,
+                "can_view_sleep": True,
+            },
+        },
+    )
+    assert accepted.status_code == 200
+    relationship = accepted.json()
+    assert relationship["status"] == "accepted"
+    assert relationship["permissions"]["can_view_sleep"] is True
+    assert (
+        client.post(
+            "/v1/invitations/accept",
+            headers=headers(student_token),
+            json={"token": created["token"], "permissions": {}},
+        ).status_code
+        == 404
+    )
+
+    filtered = client.get(
+        f"/v1/coach/students/{student_me['id']}/days/2026-07-26",
+        headers=headers(coach_token),
+    )
+    assert filtered.status_code == 200
+    assert [entry["category"] for entry in filtered.json()["entries"]] == ["sleep"]
+    assert all("source" not in entry for entry in filtered.json()["entries"])
+    assert filtered.json()["totals"]["calories_estimated"] == 0
+
+    unrelated = client.get(
+        f"/v1/coach/students/{student_me['id']}/days/2026-07-26",
+        headers=headers(unrelated_coach_token),
+    )
+    assert unrelated.status_code == 404
+    other_me = client.get("/v1/me", headers=headers(other_student_token)).json()
+    changed_identifier = client.get(
+        f"/v1/coach/students/{other_me['id']}/days/2026-07-26",
+        headers=headers(coach_token),
+    )
+    assert changed_identifier.status_code == 404
+
+    permissions = relationship["permissions"]
+    permissions["can_view_nutrition"] = True
+    assert (
+        client.put(
+            f"/v1/student/relationships/{relationship['id']}/permissions",
+            headers=headers(coach_token),
+            json=permissions,
+        ).status_code
+        == 403
+    )
+    updated = client.put(
+        f"/v1/student/relationships/{relationship['id']}/permissions",
+        headers=headers(student_token),
+        json=permissions,
+    )
+    assert updated.status_code == 200
+    visible = client.get(
+        f"/v1/coach/students/{student_me['id']}/days/2026-07-26",
+        headers=headers(coach_token),
+    )
+    assert {entry["category"] for entry in visible.json()["entries"]} == {
+        "food",
+        "sleep",
+    }
+    assert visible.json()["totals"]["calories_estimated"] == 260
+    assert (
+        client.put(
+            f"/v1/student/relationships/{relationship['id']}/permissions",
+            headers=headers(other_student_token),
+            json=permissions,
+        ).status_code
+        == 404
+    )
+
+    revoked = client.post(
+        f"/v1/student/relationships/{relationship['id']}/revoke",
+        headers=headers(student_token),
+    )
+    assert revoked.status_code == 200
+    assert revoked.json()["status"] == "revoked"
+    assert (
+        client.get(
+            f"/v1/coach/students/{student_me['id']}/days/2026-07-26",
+            headers=headers(coach_token),
+        ).status_code
+        == 404
+    )
+
+    reactivation = client.post(
+        "/v1/coach/invitations",
+        headers=headers(coach_token),
+        json={"invited_email": "relationship-student@example.com"},
+    ).json()
+    reaccepted = client.post(
+        "/v1/invitations/accept",
+        headers=headers(student_token),
+        json={
+            "token": reactivation["token"],
+            "permissions": {"can_view_sleep": True},
+        },
+    )
+    assert reaccepted.status_code == 200
+    coach_revoked = client.post(
+        f"/v1/coach/relationships/{relationship['id']}/revoke",
+        headers=headers(coach_token),
+    )
+    assert coach_revoked.status_code == 200
+    assert coach_revoked.json()["status"] == "revoked"
 
 
 def test_entry_idempotency_and_totals(client: TestClient):

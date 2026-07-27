@@ -2,7 +2,7 @@
 
 Backend FastAPI du journal santé privé.
 
-Version 1.4.0 — Developed by Euloge Junior MABIALA.
+Version 1.5.0 — Developed by Euloge Junior MABIALA.
 
 ## Développement rapide avec SQLite
 
@@ -35,6 +35,16 @@ Définir l’origine publique avant déploiement :
 ```dotenv
 PUBLIC_WEB_URL=https://journal.example
 ```
+
+## Invitations coach–élève
+
+Un compte `coach` peut créer une invitation temporaire. Le jeton brut est
+retourné une seule fois dans un lien `#invite=` ; seul son SHA-256 est conservé.
+L’élève doit être connecté avec l’adresse invitée et choisit toutes les
+permissions lors de l’acceptation.
+
+Les invitations peuvent être copiées depuis l’interface. Aucun e-mail n’est
+envoyé automatiquement tant qu’un fournisseur de messagerie n’est pas configuré.
 
 ## PostgreSQL avec Docker
 

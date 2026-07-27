@@ -1,5 +1,10 @@
 # Limitations connues
 
+## Invitations par e-mail
+
+Les invitations coach sont sécurisées et copiables depuis l’interface, mais
+aucun fournisseur d’envoi d’e-mail transactionnel n’est encore configuré.
+
 ## Brave sur iPhone — scan de codes-barres
 
 Statut au 26 juillet 2026 : reporté.

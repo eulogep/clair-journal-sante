@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Clair Health Journal API
-  version: 1.4.0
+  version: 1.5.0
   description: API privée du journal Clair. Le schéma exécutable complet est servi sur /openapi.json.
   contact:
     name: Euloge Junior MABIALA
@@ -55,6 +55,89 @@ paths:
         "200": { description: Profil coach validé et enregistré }
         "403": { description: Le compte n’a pas le rôle coach }
         "422": { description: Profil invalide }
+  /v1/coach/invitations:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: Lister les invitations créées par le coach
+      responses:
+        "200": { description: Invitations sans aucun jeton brut }
+        "403": { description: Rôle coach requis }
+    post:
+      security: [{ bearerAuth: [] }]
+      summary: Créer une invitation temporaire et afficher son jeton une fois
+      responses:
+        "201": { description: Invitation et lien créés }
+        "403": { description: Rôle coach requis }
+        "409": { description: Une invitation active existe déjà }
+  /v1/coach/invitations/{invitation_id}/revoke:
+    post:
+      security: [{ bearerAuth: [] }]
+      summary: Révoquer une invitation appartenant au coach
+      responses:
+        "200": { description: Invitation révoquée ou déjà terminale }
+        "404": { description: Invitation indisponible }
+  /v1/invitations/resolve:
+    post:
+      security: [{ bearerAuth: [] }]
+      summary: Résoudre une invitation active pour l’adresse du compte élève
+      responses:
+        "200": { description: Identité publique du coach et expiration }
+        "404": { description: Réponse générique pour toute invitation indisponible }
+  /v1/invitations/accept:
+    post:
+      security: [{ bearerAuth: [] }]
+      summary: Accepter atomiquement avec les permissions choisies par l’élève
+      responses:
+        "200": { description: Relation acceptée et permissions persistées }
+        "404": { description: Invitation indisponible ou déjà consommée }
+        "409": { description: Consommation concurrente à réessayer }
+  /v1/invitations/decline:
+    post:
+      security: [{ bearerAuth: [] }]
+      summary: Refuser définitivement une invitation
+      responses:
+        "200": { description: Invitation refusée }
+        "404": { description: Invitation indisponible }
+  /v1/coach/relationships:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: Lister les relations appartenant au coach
+      responses:
+        "200": { description: Relations et permissions actuelles }
+  /v1/student/relationships:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: Lister les relations de l’élève
+      responses:
+        "200": { description: Relations et permissions actuelles }
+  /v1/student/relationships/{relationship_id}/permissions:
+    put:
+      security: [{ bearerAuth: [] }]
+      summary: Remplacer les permissions d’une relation appartenant à l’élève
+      responses:
+        "200": { description: Permissions immédiatement actives }
+        "404": { description: Relation indisponible ou non autorisée }
+  /v1/student/relationships/{relationship_id}/revoke:
+    post:
+      security: [{ bearerAuth: [] }]
+      summary: Révoquer immédiatement une relation côté élève
+      responses:
+        "200": { description: Relation révoquée }
+        "404": { description: Relation indisponible }
+  /v1/coach/relationships/{relationship_id}/revoke:
+    post:
+      security: [{ bearerAuth: [] }]
+      summary: Révoquer immédiatement une relation côté coach
+      responses:
+        "200": { description: Relation révoquée }
+        "404": { description: Relation indisponible }
+  /v1/coach/students/{student_id}/days/{day_date}:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: Lire une journée filtrée par la relation et les permissions
+      responses:
+        "200": { description: Entrées et totaux limités aux catégories autorisées }
+        "404": { description: Élève, relation ou journée indisponible }
   /v1/agent/extract:
     post:
       security: [{ bearerAuth: [] }]

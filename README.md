@@ -2,7 +2,7 @@
 
 Prototype PWA local d’un journal santé intelligent.
 
-Version 1.4.0 — Developed by Euloge Junior MABIALA.
+Version 1.5.0 — Developed by Euloge Junior MABIALA.
 
 Le dépôt contient aussi un backend FastAPI dans `apps/api`, avec comptes locaux de développement, isolation des utilisateurs, audit et idempotence persistante.
 
@@ -24,6 +24,8 @@ Le dépôt contient aussi un backend FastAPI dans `apps/api`, avec comptes locau
 - Compte, migration volontaire et synchronisation avec reprise en cas de panne
 - Rôles serveur `student`, `coach` et `admin`, avec profils spécialisés
 - Profil élève ou coach modifiable sans permettre de changer son propre rôle
+- Invitations coach temporaires avec jeton haché, acceptation ou refus par l’élève
+- Relations coach–élève révocables et permissions par catégorie contrôlées par l’élève
 - Recherche explicite et code-barres Open Food Facts avec cache serveur
 - Scan caméra des codes-barres EAN/UPC sur les navigateurs compatibles
 - Produits favoris synchronisés avec portion habituelle
@@ -63,6 +65,11 @@ L’agent distant est utilisé uniquement lorsque le compte et la synchronisatio
 Les recettes sont synchronisées avec le compte. Leurs valeurs sont recalculées à partir des quantités de chaque ingrédient ; une valeur reste inconnue lorsqu’au moins un ingrédient ne fournit pas le nutriment correspondant.
 
 Les liens sécurisés utilisent un jeton affiché une seule fois et conservé uniquement sous forme hachée côté serveur. Le jeton reste dans le fragment `#share=` du navigateur afin de ne pas apparaître dans les journaux HTTP. Configurez `PUBLIC_WEB_URL` avec l’adresse HTTPS publique du frontend avant un test sur téléphone ou un déploiement.
+
+Les invitations coach suivent le même principe avec le fragment `#invite=`.
+Le coach copie le lien affiché une seule fois et le transmet à l’élève. L’envoi
+automatique par e-mail sera ajouté lorsqu’un fournisseur de messagerie sera
+configuré ; aucune clé de messagerie n’est actuellement requise.
 
 Le scan caméra nécessite un contexte sécurisé : HTTPS en déploiement ou `localhost` en développement. L’API native `BarcodeDetector` est utilisée lorsqu’elle existe ; un moteur local ZBar/WebAssembly prend le relais lorsqu’il est compatible. Le scan reste à stabiliser sur Brave iOS ; voir `docs/known-issues.md`. La saisie du code reste toujours disponible.
 

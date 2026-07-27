@@ -99,6 +99,12 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
             return "auth", self.auth_limit
         if request.url.path == "/v1/public/shares/resolve":
             return "public-share", self.public_share_limit
+        if request.url.path in {
+            "/v1/invitations/resolve",
+            "/v1/invitations/accept",
+            "/v1/invitations/decline",
+        }:
+            return "invitation", self.public_share_limit
         if request.url.path == "/v1/agent/extract":
             return "agent", self.agent_limit
         return None

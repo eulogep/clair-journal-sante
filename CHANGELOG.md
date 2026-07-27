@@ -1,5 +1,15 @@
 # Journal des modifications
 
+## 1.5.0 — 2026-07-27
+
+- Invitations coach avec jeton aléatoire affiché une fois et conservé sous forme hachée
+- Expiration, résolution authentifiée, refus, révocation et prévention du rejeu
+- Relation coach–élève créée atomiquement après acceptation par l’adresse invitée
+- Douze permissions persistantes contrôlées uniquement par l’élève
+- Lecture coach filtrée par relation acceptée et catégories autorisées
+- Interface de création d’invitation et de gestion des relations
+- Migration `0007` et tests d’isolation, de permission et de révocation immédiate
+
 ## 1.4.0 — 2026-07-27
 
 - Rôles serveur `student`, `coach` et `admin` sur la table utilisateur existante

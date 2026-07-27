@@ -492,3 +492,102 @@ class PublicShareResponse(BaseModel):
     expires_at: datetime
     days: list[PublicShareDay]
     disclaimer: str
+
+
+class CoachInvitationCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    invited_email: str = Field(min_length=3, max_length=320)
+    invited_first_name: str | None = Field(default=None, max_length=100)
+    invited_last_name: str | None = Field(default=None, max_length=100)
+    expires_in_days: int = Field(default=7, ge=1, le=30)
+
+    @field_validator("invited_email")
+    @classmethod
+    def validate_invited_email(cls, value: str) -> str:
+        normalized = value.strip().lower()
+        if normalized.count("@") != 1 or "." not in normalized.rsplit("@", 1)[1]:
+            raise ValueError("Adresse e-mail invalide")
+        return normalized
+
+    @field_validator("invited_first_name", "invited_last_name")
+    @classmethod
+    def normalize_invited_name(cls, value: str | None) -> str | None:
+        normalized = value.strip() if value is not None else None
+        return normalized or None
+
+
+class CoachInvitationResponse(BaseModel):
+    id: str
+    invited_email: str
+    invited_first_name: str | None
+    invited_last_name: str | None
+    status: Literal["active", "expired", "accepted", "declined", "revoked"]
+    expires_at: datetime
+    accepted_at: datetime | None
+    declined_at: datetime | None
+    revoked_at: datetime | None
+    created_at: datetime
+
+
+class CoachInvitationCreateResponse(CoachInvitationResponse):
+    token: str
+    url: str
+
+
+class InvitationTokenRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    token: str = Field(min_length=32, max_length=200)
+
+
+class CoachStudentPermissions(BaseModel):
+    model_config = ConfigDict(extra="forbid", from_attributes=True)
+
+    can_view_nutrition: bool = False
+    can_view_activity: bool = False
+    can_view_hydration: bool = False
+    can_view_sleep: bool = False
+    can_view_weight: bool = False
+    can_view_wellbeing: bool = False
+    can_view_digestion: bool = False
+    can_view_symptoms: bool = False
+    can_view_notes: bool = False
+    can_view_progress_photos: bool = False
+    can_comment: bool = False
+    can_assign_goals: bool = False
+
+
+class InvitationAcceptRequest(InvitationTokenRequest):
+    permissions: CoachStudentPermissions = Field(
+        default_factory=CoachStudentPermissions
+    )
+
+
+class InvitationResolveResponse(BaseModel):
+    invited_first_name: str | None
+    invited_last_name: str | None
+    coach_name: str
+    coach_professional_title: str | None
+    expires_at: datetime
+
+
+class CoachStudentRelationshipResponse(BaseModel):
+    id: str
+    coach_id: str
+    student_id: str
+    coach_name: str
+    student_name: str
+    status: Literal["pending", "accepted", "declined", "revoked"]
+    permissions: CoachStudentPermissions
+    invited_at: datetime
+    accepted_at: datetime | None
+    revoked_at: datetime | None
+    created_at: datetime
+    updated_at: datetime
+
+
+class CoachDayResponse(BaseModel):
+    date: date
+    entries: list[PublicShareEntry]
+    totals: DailyTotals

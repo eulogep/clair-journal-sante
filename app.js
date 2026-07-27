@@ -1,5 +1,5 @@
 const KEY="clair-health-journal-v2",CONSENT_KEY="clair-local-consent-v1",SYNC_KEY="clair-sync-enabled-v1",$=id=>document.getElementById(id);
-const SHARE_HASH=globalThis.window?.location?.hash||"",PUBLIC_SHARE_TOKEN=SHARE_HASH.startsWith("#share=")?decodeURIComponent(SHARE_HASH.slice(7)):"";
+const SHARE_HASH=globalThis.window?.location?.hash||"",PUBLIC_SHARE_TOKEN=SHARE_HASH.startsWith("#share=")?decodeURIComponent(SHARE_HASH.slice(7)):"",INVITATION_TOKEN=SHARE_HASH.startsWith("#invite=")?decodeURIComponent(SHARE_HASH.slice(8)):"";
 const foods=[
   [["œuf","oeuf"],"Œuf",60,143,12.5,.7,9.5,true],[["riz"],"Riz cuit",100,130,2.7,28,.3,false],
   [["poulet"],"Poulet",100,165,31,0,3.6,false],[["yaourt grec"],"Yaourt grec",100,97,9,3.9,5,false],
@@ -8,7 +8,8 @@ const foods=[
   [["avoine","flocons"],"Flocons d’avoine",100,379,13,68,7,false],[["miel"],"Miel",20,304,.3,82.4,0,false]
 ];
 const info={food:["Alimentation","◒"],activity:["Activité","↗"],sleep:["Sommeil","☾"],weight:["Mesure","◇"],wellbeing:["Bien-être","✦"],hydration:["Hydratation","≈"],digestion:["Digestion privée","◌"],symptom:["Symptôme privé","!"],note:["Note","·"]};
-let deferredPrompt,editingId=null,syncInFlight=false,syncTimer=null,lastSyncMessage="",lastSyncError=false,selectedProduct=null,barcodeScanner=null,favoriteProducts=[],savedRecipes=[],recipeIngredients=[],selectedRecipe=null,addInFlight=false,sharedLinks=[],accountContext=null;
+const coachPermissionLabels={can_view_nutrition:"Nutrition et repas",can_view_activity:"Activité",can_view_hydration:"Hydratation",can_view_sleep:"Sommeil",can_view_weight:"Poids",can_view_wellbeing:"Bien-être",can_view_digestion:"Digestion",can_view_symptoms:"Symptômes déclarés",can_view_notes:"Notes",can_view_progress_photos:"Photos de progression",can_comment:"Commentaires",can_assign_goals:"Objectifs"};
+let deferredPrompt,editingId=null,syncInFlight=false,syncTimer=null,lastSyncMessage="",lastSyncError=false,selectedProduct=null,barcodeScanner=null,favoriteProducts=[],savedRecipes=[],recipeIngredients=[],selectedRecipe=null,addInFlight=false,sharedLinks=[],accountContext=null,invitationLoading=false,activeInvitationToken=INVITATION_TOKEN;
 const today=()=>{let d=new Date();return new Date(d-d.getTimezoneOffset()*6e4).toISOString().slice(0,10)};
 function shiftDate(dayKey,delta){const d=new Date(`${dayKey}T12:00:00`);d.setDate(d.getDate()+delta);return d.toISOString().slice(0,10)}
 function resolveDate(text,baseDate){
@@ -42,15 +43,16 @@ function updateAccountUi(){
   $("syncTitle").textContent=connected?`Compte connecté : ${ClairApi.email()}`:"Aucun compte connecté";
   const roleLabels={student:"Élève",coach:"Coach",admin:"Administrateur"},role=accountContext?.role;
   $("accountRole").textContent=role?`Rôle attribué par le serveur : ${roleLabels[role]||role}`:"";$("accountRole").classList.toggle("hidden",!role);
+  const managesConnections=connected&&(role==="student"||role==="coach");$("connectionPanel").classList.toggle("hidden",!managesConnections);$("coachConnectionFields").classList.toggle("hidden",role!=="coach");$("studentConnectionFields").classList.toggle("hidden",role!=="student");
   $("syncDescription").textContent=enabled?"Les modifications locales sont répliquées vers le compte. En cas de panne, elles restent sur cet appareil et seront reprises.":"La connexion seule n’envoie aucune donnée. La migration vers le serveur demande une action séparée.";
   $("syncStatus").textContent=lastSyncMessage||(enabled?"Synchronisation activée":"Stockage local uniquement");$("syncIndicator").className=lastSyncError?"error":(enabled?"active":"");
   $("storageMode").innerHTML=enabled?"<span></span> Local + compte synchronisé":"<span></span> Privé sur cet appareil";
-  if(!connected){accountContext=null;sharedLinks=[];const shareRoot=$("shareLinksList");if(shareRoot)shareRoot.textContent="Connecte-toi pour gérer les liens."}
+  if(!connected){accountContext=null;sharedLinks=[];$("connectionPanel").classList.add("hidden");const shareRoot=$("shareLinksList");if(shareRoot)shareRoot.textContent="Connecte-toi pour gérer les liens."}
 }
 async function loadAccountContext(){
   if(!ClairApi.isAuthenticated()){accountContext=null;updateAccountUi();return null}
-  try{accountContext=await ClairApi.me();updateAccountUi();return accountContext}
-  catch(error){accountContext=null;updateAccountUi();if(error.status===401)ClairApi.logout();return null}
+  try{accountContext=await ClairApi.me();updateAccountUi();loadConnections();if(INVITATION_TOKEN)handleInvitationLink();return accountContext}
+  catch(error){accountContext=null;if(error.status===401)ClairApi.logout();updateAccountUi();return null}
 }
 const listFromInput=id=>$(id).value.split(",").map(item=>item.trim()).filter(Boolean);
 const optionalNumber=id=>$(id).value===""?null:Number($(id).value);
@@ -82,6 +84,85 @@ async function saveProfile(){
     $("profileDialog").close();toast("Profil enregistré");
   }catch(error){$("profileError").textContent=error.message}
   finally{$("saveProfile").disabled=false}
+}
+const relationshipStatusLabel=status=>({accepted:"Active",revoked:"Révoquée",pending:"En attente",declined:"Refusée"}[status]||status);
+function permissionSummary(permissions){
+  const active=Object.entries(permissions||{}).filter(([,value])=>value).map(([key])=>coachPermissionLabels[key]||key);
+  return active.length?active.join(" · "):"Aucune donnée autorisée";
+}
+function emptyRoot(root,message){root.innerHTML="";root.textContent=message}
+function relationshipCard(relationship,owner){
+  const card=document.createElement("article"),head=document.createElement("div"),copy=document.createElement("div"),title=document.createElement("h4"),status=document.createElement("small"),summary=document.createElement("p");
+  card.className="relationship-card";head.className="relationship-card-head";title.textContent=owner==="coach"?relationship.student_name:relationship.coach_name;status.textContent=relationshipStatusLabel(relationship.status);summary.textContent=permissionSummary(relationship.permissions);copy.append(title,status);head.append(copy);card.append(head,summary);
+  if(owner==="student"&&relationship.status==="accepted"){
+    const editor=document.createElement("div");editor.className="permission-editor";
+    for(const [key,label] of Object.entries(coachPermissionLabels)){
+      const row=document.createElement("label"),checkbox=document.createElement("input");checkbox.type="checkbox";checkbox.dataset.permissionKey=key;checkbox.checked=Boolean(relationship.permissions[key]);row.append(checkbox,document.createTextNode(` ${label}`));editor.appendChild(row);
+    }
+    const actions=document.createElement("div"),saveButton=document.createElement("button"),revokeButton=document.createElement("button");actions.className="dialog-actions";saveButton.className="button primary";saveButton.textContent="Enregistrer les permissions";saveButton.onclick=async()=>{saveButton.disabled=true;try{const permissions={};editor.querySelectorAll("[data-permission-key]").forEach(input=>permissions[input.dataset.permissionKey]=input.checked);await ClairApi.updateCoachPermissions(relationship.id,permissions);toast("Permissions mises à jour");await loadConnections()}catch(error){toast(error.message)}finally{saveButton.disabled=false}};revokeButton.className="button danger";revokeButton.textContent="Révoquer";revokeButton.onclick=()=>revokeConnection(relationship,"student");actions.append(revokeButton,saveButton);card.append(editor,actions);
+  }else if(owner==="coach"&&relationship.status==="accepted"){
+    const revokeButton=document.createElement("button");revokeButton.className="button danger";revokeButton.textContent="Révoquer la relation";revokeButton.onclick=()=>revokeConnection(relationship,"coach");card.appendChild(revokeButton);
+  }
+  return card;
+}
+function renderRelationships(rootId,relationships,owner){
+  const root=$(rootId);root.innerHTML="";
+  if(!relationships.length){root.textContent=owner==="coach"?"Aucun élève lié.":"Aucun coach lié.";return}
+  relationships.forEach(relationship=>root.appendChild(relationshipCard(relationship,owner)));
+}
+function renderCoachInvitations(invitations){
+  const root=$("coachInvitationsList");root.innerHTML="";
+  if(!invitations.length){root.textContent="Aucune invitation.";return}
+  const labels={active:"Active",expired:"Expirée",accepted:"Acceptée",declined:"Refusée",revoked:"Révoquée"};
+  for(const invitation of invitations){
+    const card=document.createElement("article"),head=document.createElement("div"),copy=document.createElement("div"),title=document.createElement("h4"),state=document.createElement("small"),details=document.createElement("p");card.className="relationship-card";head.className="relationship-card-head";title.textContent=[invitation.invited_first_name,invitation.invited_last_name].filter(Boolean).join(" ")||invitation.invited_email;state.textContent=labels[invitation.status]||invitation.status;details.textContent=invitation.invited_email;copy.append(title,state);head.append(copy);card.append(head,details);
+    if(invitation.status==="active"){const button=document.createElement("button");button.className="button danger";button.textContent="Révoquer";button.onclick=async()=>{button.disabled=true;try{await ClairApi.revokeCoachInvitation(invitation.id);toast("Invitation révoquée");await loadConnections()}catch(error){toast(error.message)}finally{button.disabled=false}};card.appendChild(button)}
+    root.appendChild(card);
+  }
+}
+async function loadConnections(){
+  if(!accountContext||!ClairApi.isAuthenticated())return;
+  if(accountContext.role==="coach"){
+    emptyRoot($("coachInvitationsList"),"Chargement…");emptyRoot($("coachRelationshipsList"),"Chargement…");
+    try{const [invitations,relationships]=await Promise.all([ClairApi.listCoachInvitations(),ClairApi.listCoachRelationships()]);renderCoachInvitations(invitations);renderRelationships("coachRelationshipsList",relationships,"coach")}catch(error){emptyRoot($("coachInvitationsList"),error.message);emptyRoot($("coachRelationshipsList"),"Relations temporairement indisponibles.")}
+  }else if(accountContext.role==="student"){
+    emptyRoot($("studentRelationshipsList"),"Chargement…");
+    try{renderRelationships("studentRelationshipsList",await ClairApi.listStudentRelationships(),"student")}catch(error){emptyRoot($("studentRelationshipsList"),error.message)}
+  }
+}
+async function createCoachInvitation(){
+  const email=$("coachInviteEmail").value.trim();$("coachInviteError").textContent="";$("coachInviteResult").classList.add("hidden");
+  if(!email){$("coachInviteError").textContent="Indique l’adresse e-mail de l’élève.";return}
+  $("createCoachInviteBtn").disabled=true;
+  try{
+    const invitation=await ClairApi.createCoachInvitation({invited_email:email,invited_first_name:$("coachInviteFirstName").value,invited_last_name:$("coachInviteLastName").value,expires_in_days:Number($("coachInviteExpiry").value)});$("coachInviteLink").value=invitation.url;$("coachInviteResult").classList.remove("hidden");$("coachInviteEmail").value="";$("coachInviteFirstName").value="";$("coachInviteLastName").value="";await loadConnections();toast("Invitation créée — copie le lien maintenant");
+  }catch(error){$("coachInviteError").textContent=error.message}
+  finally{$("createCoachInviteBtn").disabled=false}
+}
+async function revokeConnection(relationship,owner){
+  if(!confirm("Révoquer immédiatement cette relation et tous ses accès ?"))return;
+  try{if(owner==="coach")await ClairApi.revokeCoachRelationship(relationship.id);else await ClairApi.revokeStudentRelationship(relationship.id);toast("Relation révoquée");await loadConnections()}catch(error){toast(error.message)}
+}
+function invitationPermissionValues(){
+  const permissions={};document.querySelectorAll("#invitationPermissions [data-coach-permission]").forEach(input=>permissions[input.dataset.coachPermission]=input.checked);return permissions;
+}
+function clearInvitationHash(){activeInvitationToken="";history.replaceState(null,"",window.location.pathname+window.location.search)}
+async function handleInvitationLink(){
+  if(!activeInvitationToken||invitationLoading)return;
+  if(!ClairApi.isAuthenticated()){if(!$("authDialog").open)$("authDialog").showModal();toast("Connecte-toi avec l’adresse invitée.");return}
+  invitationLoading=true;$("invitationError").textContent="";$("acceptInvitationBtn").disabled=false;$("declineInvitationBtn").disabled=false;
+  try{
+    const invitation=await ClairApi.resolveCoachInvitation(activeInvitationToken);$("invitationTitle").textContent=`Invitation de ${invitation.coach_name}`;$("invitationDetails").textContent=[invitation.coach_professional_title,`Valable jusqu’au ${new Date(invitation.expires_at).toLocaleDateString("fr-FR")}.`].filter(Boolean).join(" · ");document.querySelectorAll("#invitationPermissions [data-coach-permission]").forEach(input=>input.checked=false);if(!$("invitationDialog").open)$("invitationDialog").showModal();
+  }catch(error){$("invitationTitle").textContent="Invitation indisponible";$("invitationDetails").textContent="Ce lien est invalide, expiré, déjà utilisé ou ne correspond pas à ce compte.";$("invitationError").textContent=error.message;$("acceptInvitationBtn").disabled=true;$("declineInvitationBtn").disabled=true;if(!$("invitationDialog").open)$("invitationDialog").showModal()}
+  finally{invitationLoading=false}
+}
+async function acceptInvitation(){
+  $("invitationError").textContent="";$("acceptInvitationBtn").disabled=true;$("declineInvitationBtn").disabled=true;
+  try{await ClairApi.acceptCoachInvitation(activeInvitationToken,invitationPermissionValues());$("invitationDialog").close();clearInvitationHash();toast("Invitation acceptée");await loadConnections()}catch(error){$("invitationError").textContent=error.message;$("acceptInvitationBtn").disabled=false;$("declineInvitationBtn").disabled=false}
+}
+async function declineInvitation(){
+  $("invitationError").textContent="";$("acceptInvitationBtn").disabled=true;$("declineInvitationBtn").disabled=true;
+  try{await ClairApi.declineCoachInvitation(activeInvitationToken);$("invitationDialog").close();clearInvitationHash();toast("Invitation refusée");await loadConnections()}catch(error){$("invitationError").textContent=error.message;$("acceptInvitationBtn").disabled=false;$("declineInvitationBtn").disabled=false}
 }
 function remoteEntry(entry){
   return{id:entry.id,remoteId:entry.id,category:entry.category,title:entry.title,source:entry.source,values:entry.values||{},estimated:entry.estimated,confidence:entry.confidence,createdAt:entry.created_at,updatedAt:entry.updated_at,syncState:"synced"};
@@ -651,6 +732,8 @@ $("accountBtn").onclick=()=>{if(ClairApi.isAuthenticated()){nav("privacy");toast
 $("closeAuth").onclick=()=>$("authDialog").close();$("loginBtn").onclick=()=>authenticate("login");$("registerBtn").onclick=()=>authenticate("register");
 $("manageProfileBtn").onclick=openProfile;$("closeProfile").onclick=()=>$("profileDialog").close();$("cancelProfile").onclick=()=>$("profileDialog").close();$("saveProfile").onclick=saveProfile;
 $("aboutBtn").onclick=()=>$("aboutDialog").showModal();$("closeAbout").onclick=()=>$("aboutDialog").close();
+$("createCoachInviteBtn").onclick=createCoachInvitation;$("copyCoachInviteBtn").onclick=async()=>{await navigator.clipboard.writeText($("coachInviteLink").value);toast("Lien d’invitation copié")};$("refreshConnectionsBtn").onclick=loadConnections;
+$("closeInvitation").onclick=()=>$("invitationDialog").close();$("acceptInvitationBtn").onclick=acceptInvitation;$("declineInvitationBtn").onclick=declineInvitation;
 $("syncNowBtn").onclick=()=>syncAll();$("disableSyncBtn").onclick=()=>{localStorage.setItem(SYNC_KEY,"no");lastSyncMessage="Synchronisation désactivée — les données distantes sont conservées";lastSyncError=false;updateAccountUi();toast("Synchronisation désactivée")};
 $("logoutBtn").onclick=()=>{ClairApi.logout();accountContext=null;localStorage.setItem(SYNC_KEY,"no");lastSyncMessage="Déconnecté — aucune donnée locale supprimée";lastSyncError=false;updateAccountUi();toast("Déconnexion réussie")};
 $("deleteAccountBtn").onclick=async()=>{if(!confirm("Supprimer définitivement le compte distant et toutes ses données synchronisées ? Les données locales resteront sur cet appareil."))return;try{await ClairApi.deleteAccount();const store=get();detachRemoteMappings(store);save(store);ClairApi.logout();accountContext=null;localStorage.setItem(SYNC_KEY,"no");lastSyncMessage="Compte distant supprimé";lastSyncError=false;updateAccountUi();toast("Compte distant et données synchronisées supprimés")}catch(error){toast(error.message)}};
@@ -664,8 +747,8 @@ $("exportBtn").onclick=()=>{let blob=new Blob([JSON.stringify({version:2,exporte
 $("importInput").onchange=async e=>{try{const file=e.target.files[0];if(!file||file.size>5*1024*1024)throw new Error("size");const imported=validateImport(JSON.parse(await file.text()));save(imported);render();toast("Données importées et validées")}catch{toast("Import refusé : fichier invalide ou trop volumineux")}finally{e.target.value=""}};
 $("deleteAllBtn").onclick=()=>{if(confirm("Supprimer définitivement les données de ce navigateur ? Les éventuelles données du compte distant ne seront pas supprimées.")){localStorage.removeItem(KEY);localStorage.setItem(SYNC_KEY,"no");lastSyncMessage="Données locales supprimées";render();updateAccountUi();toast("Données locales supprimées")}};
 $("localConsent").onchange=e=>$("acceptConsent").disabled=!e.target.checked;
-$("acceptConsent").onclick=()=>{localStorage.setItem(CONSENT_KEY,JSON.stringify({accepted:true,at:new Date().toISOString(),scope:"local-health-data"}));$("consentDialog").close();toast("Consentement enregistré")};
+$("acceptConsent").onclick=()=>{localStorage.setItem(CONSENT_KEY,JSON.stringify({accepted:true,at:new Date().toISOString(),scope:"local-health-data"}));$("consentDialog").close();toast("Consentement enregistré");if(INVITATION_TOKEN)handleInvitationLink()};
 $("consentDialog").addEventListener("cancel",event=>event.preventDefault());
 window.addEventListener("beforeinstallprompt",e=>{e.preventDefault();deferredPrompt=e;$("installBtn").hidden=false});window.addEventListener("pagehide",stopBarcodeScanner);window.addEventListener("clair-barcode-ready",updateScannerAvailability);$("installBtn").onclick=()=>deferredPrompt?.prompt();if("serviceWorker"in navigator)window.addEventListener("load",()=>navigator.serviceWorker.register("service-worker.js"));updateScannerAvailability();render();
-if(PUBLIC_SHARE_TOKEN)loadPublicShare(PUBLIC_SHARE_TOKEN);else if(!localStorage.getItem(CONSENT_KEY))$("consentDialog").showModal();
+if(PUBLIC_SHARE_TOKEN)loadPublicShare(PUBLIC_SHARE_TOKEN);else if(!localStorage.getItem(CONSENT_KEY))$("consentDialog").showModal();else if(INVITATION_TOKEN)handleInvitationLink();
 updateAccountUi();if(ClairApi.isAuthenticated())loadAccountContext();if(!PUBLIC_SHARE_TOKEN&&syncEnabled()&&ClairApi.isAuthenticated())syncAll({silent:true});

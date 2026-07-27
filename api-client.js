@@ -67,6 +67,57 @@
         body: JSON.stringify(profile)
       });
     },
+    async createCoachInvitation(invitation) {
+      return request("/v1/coach/invitations", {
+        method: "POST",
+        body: JSON.stringify(invitation)
+      });
+    },
+    async listCoachInvitations() { return request("/v1/coach/invitations"); },
+    async revokeCoachInvitation(invitationId) {
+      return request(`/v1/coach/invitations/${encodeURIComponent(invitationId)}/revoke`, {
+        method: "POST"
+      });
+    },
+    async resolveCoachInvitation(invitationToken) {
+      return request("/v1/invitations/resolve", {
+        method: "POST",
+        body: JSON.stringify({ token: invitationToken })
+      });
+    },
+    async acceptCoachInvitation(invitationToken, permissions) {
+      return request("/v1/invitations/accept", {
+        method: "POST",
+        body: JSON.stringify({ token: invitationToken, permissions })
+      });
+    },
+    async declineCoachInvitation(invitationToken) {
+      return request("/v1/invitations/decline", {
+        method: "POST",
+        body: JSON.stringify({ token: invitationToken })
+      });
+    },
+    async listCoachRelationships() { return request("/v1/coach/relationships"); },
+    async listStudentRelationships() { return request("/v1/student/relationships"); },
+    async updateCoachPermissions(relationshipId, permissions) {
+      return request(`/v1/student/relationships/${encodeURIComponent(relationshipId)}/permissions`, {
+        method: "PUT",
+        body: JSON.stringify(permissions)
+      });
+    },
+    async revokeStudentRelationship(relationshipId) {
+      return request(`/v1/student/relationships/${encodeURIComponent(relationshipId)}/revoke`, {
+        method: "POST"
+      });
+    },
+    async revokeCoachRelationship(relationshipId) {
+      return request(`/v1/coach/relationships/${encodeURIComponent(relationshipId)}/revoke`, {
+        method: "POST"
+      });
+    },
+    async getAuthorizedStudentDay(studentId, date) {
+      return request(`/v1/coach/students/${encodeURIComponent(studentId)}/days/${date}`);
+    },
     logout() {
       sessionStorage.removeItem(TOKEN_KEY);
       sessionStorage.removeItem(EMAIL_KEY);

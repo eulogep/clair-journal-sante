@@ -19,6 +19,26 @@
 - relation un-à-un avec `User`
 - identité facultative, titre professionnel, biographie, spécialités et téléphone
 
+## `CoachInvitation`
+
+- coach propriétaire et adresse e-mail invitée normalisée
+- prénom et nom facultatifs
+- condensat SHA-256 du jeton, jamais le jeton brut
+- expiration et dates d’acceptation, de refus ou de révocation
+
+## `CoachStudentRelationship`
+
+- paire unique `coach_id` / `student_id`
+- statut fermé : `pending`, `accepted`, `declined` ou `revoked`
+- horodatages du cycle de vie
+- créée ou réactivée uniquement après acceptation par l’élève
+
+## `CoachStudentPermission`
+
+- relation un-à-un avec `CoachStudentRelationship`
+- douze permissions booléennes désactivées par défaut
+- mises à jour uniquement par l’élève propriétaire
+
 ## `Day`
 
 - `date`, `timezone`, `status`
@@ -87,3 +107,6 @@
 - Le rôle d’un compte est contrôlé côté serveur et n’est jamais accepté à l’inscription.
 - Un profil spécialisé appartient exactement au même utilisateur que son compte.
 - Seul le profil correspondant au rôle courant est exposé par `/v1/me`.
+- Une invitation consommée, refusée, expirée ou révoquée ne peut pas être rejouée.
+- Une relation révoquée bloque immédiatement toutes les lectures coach.
+- Le rôle `coach` seul ne donne jamais accès aux données d’un élève.

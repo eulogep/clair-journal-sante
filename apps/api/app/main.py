@@ -10,6 +10,7 @@ from sqlalchemy.exc import IntegrityError
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from .agent import AgentExtractor, get_agent_extractor
+from .coaching import router as coaching_router
 from .config import get_settings
 from .database import Base, engine
 from .dependencies import CurrentUser, DbSession
@@ -105,7 +106,7 @@ async def lifespan(_: FastAPI):
 
 app = FastAPI(
     title="Clair Health Journal API",
-    version="1.4.0",
+    version="1.5.0",
     description="API privée du journal Clair. Elle n’effectue aucun diagnostic médical.",
     contact={"name": "Euloge Junior MABIALA"},
     lifespan=lifespan,
@@ -132,6 +133,7 @@ if settings.rate_limit_enabled and settings.app_env != "test":
         trusted_proxies=settings.trusted_proxies,
     )
 app.include_router(profiles_router)
+app.include_router(coaching_router)
 
 
 def day_response(day: Day) -> DayResponse:

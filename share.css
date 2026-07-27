@@ -329,9 +329,50 @@
 .recipe-ingredients { display: grid; gap: 8px; }
 .recipe-ingredient-controls { display: grid; grid-template-columns: 95px auto; align-items: center; gap: 7px; }
 .recipe-ingredient-controls input { min-width: 0; }
+.connection-management h3 { margin: 24px 0 10px; }
+.connection-management .profile-grid label {
+  display: grid;
+  gap: 6px;
+  color: var(--muted);
+  font-size: .78rem;
+}
+.connection-management input, .connection-management select {
+  width: 100%;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 10px 11px;
+  background: white;
+  color: var(--ink);
+}
+.relationship-list { display: grid; gap: 10px; margin: 10px 0 18px; }
+.relationship-card {
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: 13px;
+  background: white;
+}
+.relationship-card-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  align-items: flex-start;
+}
+.relationship-card h4 { margin: 0 0 4px; }
+.relationship-card p, .relationship-card small { color: var(--muted); }
+.relationship-card p { margin: 5px 0; }
+.permission-editor {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 7px 12px;
+  margin: 12px 0;
+}
+.permission-editor label { font-size: .75rem; color: var(--muted); }
+.invitation-dialog { width: min(720px, 94vw); }
+.invitation-dialog h2 { font: 500 1.8rem Georgia, serif; margin: 0 0 10px; }
 
 @media (max-width: 560px) {
   .product-search, .product-result { grid-template-columns: 1fr; }
   .scanner-actions { align-items: stretch; flex-direction: column; }
   .recipe-basics, .recipe-product-option, .recipe-ingredient { grid-template-columns: 1fr; }
+  .permission-editor { grid-template-columns: 1fr; }
 }

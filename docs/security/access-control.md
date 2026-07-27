@@ -21,14 +21,18 @@ Le navigateur constitue l’unique frontière. Il n’existe ni compte ni sépar
 - Inscription toujours créée comme `student` ; tout champ `role` fourni par le client est refusé
 - Mise à jour d’un profil uniquement lorsque son type correspond au rôle serveur
 - Aucune route cliente pour modifier son propre rôle
+- Invitation liée à l’adresse e-mail du compte élève et consommée sous verrou
+- Jeton d’invitation fort, haché, expirant, révocable et non rejouable
+- Relation coach–élève unique et obligatoirement `accepted` avant toute lecture
+- Douze permissions persistantes modifiables uniquement par l’élève
+- Filtrage de chaque entrée avant une réponse destinée au coach
 - Filtre `user_id` sur chaque lecture et écriture métier
 - Réponse `404` pour un objet appartenant à un autre utilisateur
 - Suppression en cascade du compte
 - Tests d’accès croisé sur lecture, modification et suppression
 
-L’OIDC, la révocation des sessions, le mécanisme opérateur d’attribution des
-rôles et les permissions de relation coach–élève restent à finaliser avant la
-production. Le rôle seul ne donne actuellement aucun accès au journal d’un
-autre compte.
+L’OIDC, la révocation des sessions, l’envoi automatique des invitations par
+e-mail et l’interface complète du dashboard coach restent à finaliser avant la
+production. Le rôle seul ne donne aucun accès au journal d’un autre compte.
 
 Le support ne doit jamais recevoir un accès implicite au contenu du journal.
