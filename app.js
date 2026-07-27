@@ -8,7 +8,7 @@ const foods=[
   [["avoine","flocons"],"Flocons d’avoine",100,379,13,68,7,false],[["miel"],"Miel",20,304,.3,82.4,0,false]
 ];
 const info={food:["Alimentation","◒"],activity:["Activité","↗"],sleep:["Sommeil","☾"],weight:["Mesure","◇"],wellbeing:["Bien-être","✦"],hydration:["Hydratation","≈"],digestion:["Digestion privée","◌"],symptom:["Symptôme privé","!"],note:["Note","·"]};
-let deferredPrompt,editingId=null,syncInFlight=false,syncTimer=null,lastSyncMessage="",lastSyncError=false,selectedProduct=null,barcodeScanner=null,favoriteProducts=[],savedRecipes=[],recipeIngredients=[],selectedRecipe=null,addInFlight=false,sharedLinks=[];
+let deferredPrompt,editingId=null,syncInFlight=false,syncTimer=null,lastSyncMessage="",lastSyncError=false,selectedProduct=null,barcodeScanner=null,favoriteProducts=[],savedRecipes=[],recipeIngredients=[],selectedRecipe=null,addInFlight=false,sharedLinks=[],accountContext=null;
 const today=()=>{let d=new Date();return new Date(d-d.getTimezoneOffset()*6e4).toISOString().slice(0,10)};
 function shiftDate(dayKey,delta){const d=new Date(`${dayKey}T12:00:00`);d.setDate(d.getDate()+delta);return d.toISOString().slice(0,10)}
 function resolveDate(text,baseDate){
@@ -38,12 +38,50 @@ function updateAccountUi(){
   const connected=ClairApi.isAuthenticated(),enabled=connected&&syncEnabled();
   $("accountBtn").textContent=connected?ClairApi.email():"Se connecter";$("syncNowBtn").disabled=!connected||syncInFlight;
   $("syncNowBtn").textContent=enabled?"Synchroniser maintenant":"Activer et synchroniser";
-  $("disableSyncBtn").classList.toggle("hidden",!enabled);$("logoutBtn").classList.toggle("hidden",!connected);$("deleteAccountBtn").classList.toggle("hidden",!connected);
+  $("manageProfileBtn").classList.toggle("hidden",!connected||!accountContext);$("disableSyncBtn").classList.toggle("hidden",!enabled);$("logoutBtn").classList.toggle("hidden",!connected);$("deleteAccountBtn").classList.toggle("hidden",!connected);
   $("syncTitle").textContent=connected?`Compte connecté : ${ClairApi.email()}`:"Aucun compte connecté";
+  const roleLabels={student:"Élève",coach:"Coach",admin:"Administrateur"},role=accountContext?.role;
+  $("accountRole").textContent=role?`Rôle attribué par le serveur : ${roleLabels[role]||role}`:"";$("accountRole").classList.toggle("hidden",!role);
   $("syncDescription").textContent=enabled?"Les modifications locales sont répliquées vers le compte. En cas de panne, elles restent sur cet appareil et seront reprises.":"La connexion seule n’envoie aucune donnée. La migration vers le serveur demande une action séparée.";
   $("syncStatus").textContent=lastSyncMessage||(enabled?"Synchronisation activée":"Stockage local uniquement");$("syncIndicator").className=lastSyncError?"error":(enabled?"active":"");
   $("storageMode").innerHTML=enabled?"<span></span> Local + compte synchronisé":"<span></span> Privé sur cet appareil";
-  if(!connected){sharedLinks=[];const shareRoot=$("shareLinksList");if(shareRoot)shareRoot.textContent="Connecte-toi pour gérer les liens."}
+  if(!connected){accountContext=null;sharedLinks=[];const shareRoot=$("shareLinksList");if(shareRoot)shareRoot.textContent="Connecte-toi pour gérer les liens."}
+}
+async function loadAccountContext(){
+  if(!ClairApi.isAuthenticated()){accountContext=null;updateAccountUi();return null}
+  try{accountContext=await ClairApi.me();updateAccountUi();return accountContext}
+  catch(error){accountContext=null;updateAccountUi();if(error.status===401)ClairApi.logout();return null}
+}
+const listFromInput=id=>$(id).value.split(",").map(item=>item.trim()).filter(Boolean);
+const optionalNumber=id=>$(id).value===""?null:Number($(id).value);
+function fillProfileInput(id,value){$(id).value=value??""}
+async function openProfile(){
+  const context=accountContext||await loadAccountContext();if(!context){toast("Le profil est temporairement indisponible.");return}
+  const student=context.role==="student",coach=context.role==="coach",profile=student?context.student_profile:context.coach_profile;
+  $("profileTitle").textContent=student?"Mon profil élève":coach?"Mon profil coach":"Mon compte administrateur";
+  $("profileRoleNotice").textContent="Le rôle est attribué côté serveur et ne peut pas être modifié ici.";
+  $("studentProfileFields").classList.toggle("hidden",!student);$("coachProfileFields").classList.toggle("hidden",!coach);$("saveProfile").classList.toggle("hidden",!student&&!coach);
+  if(student){
+    fillProfileInput("studentFirstName",profile?.first_name);fillProfileInput("studentLastName",profile?.last_name);fillProfileInput("studentBirthDate",profile?.birth_date);fillProfileInput("studentHeight",profile?.height_cm);fillProfileInput("studentTargetWeight",profile?.target_weight_kg);fillProfileInput("studentFitnessLevel",profile?.fitness_level);fillProfileInput("studentTrainingFrequency",profile?.training_frequency);fillProfileInput("studentGoals",(profile?.goals||[]).join(", "));fillProfileInput("studentDietaryPreferences",(profile?.dietary_preferences||[]).join(", "));fillProfileInput("studentAllergies",(profile?.allergies||[]).join(", "));fillProfileInput("studentPhysicalLimitations",(profile?.physical_limitations||[]).join(", "));
+  }else if(coach){
+    fillProfileInput("coachFirstName",profile?.first_name);fillProfileInput("coachLastName",profile?.last_name);fillProfileInput("coachProfessionalTitle",profile?.professional_title);fillProfileInput("coachPhone",profile?.phone);fillProfileInput("coachSpecialties",(profile?.specialties||[]).join(", "));fillProfileInput("coachBiography",profile?.biography);
+  }
+  $("profileError").textContent="";$("profileDialog").showModal();
+}
+async function saveProfile(){
+  if(!accountContext)return;
+  $("saveProfile").disabled=true;$("profileError").textContent="";
+  try{
+    if(accountContext.role==="student")accountContext.student_profile=await ClairApi.updateStudentProfile({
+      first_name:$("studentFirstName").value,last_name:$("studentLastName").value,birth_date:$("studentBirthDate").value||null,height_cm:optionalNumber("studentHeight"),target_weight_kg:optionalNumber("studentTargetWeight"),fitness_level:$("studentFitnessLevel").value||null,goals:listFromInput("studentGoals"),dietary_preferences:listFromInput("studentDietaryPreferences"),allergies:listFromInput("studentAllergies"),physical_limitations:listFromInput("studentPhysicalLimitations"),training_frequency:optionalNumber("studentTrainingFrequency")
+    });
+    else if(accountContext.role==="coach")accountContext.coach_profile=await ClairApi.updateCoachProfile({
+      first_name:$("coachFirstName").value,last_name:$("coachLastName").value,professional_title:$("coachProfessionalTitle").value,biography:$("coachBiography").value,specialties:listFromInput("coachSpecialties"),phone:$("coachPhone").value
+    });
+    else return;
+    $("profileDialog").close();toast("Profil enregistré");
+  }catch(error){$("profileError").textContent=error.message}
+  finally{$("saveProfile").disabled=false}
 }
 function remoteEntry(entry){
   return{id:entry.id,remoteId:entry.id,category:entry.category,title:entry.title,source:entry.source,values:entry.values||{},estimated:entry.estimated,confidence:entry.confidence,createdAt:entry.created_at,updatedAt:entry.updated_at,syncState:"synced"};
@@ -602,7 +640,7 @@ async function authenticate(mode){
     if(mode==="register")await ClairApi.register(email,password);else await ClairApi.login(email,password);
     const store=get(),differentAccount=store.syncAccountEmail&&store.syncAccountEmail!==ClairApi.email();
     if(differentAccount)localStorage.setItem(SYNC_KEY,"no");
-    $("authDialog").close();$("authPassword").value="";lastSyncMessage=differentAccount?"Nouveau compte détecté — synchronisation à confirmer":"Connecté — aucune donnée envoyée";lastSyncError=false;updateAccountUi();toast(differentAccount?"Compte différent : confirme la migration avant tout envoi.":(mode==="register"?"Compte créé. La synchronisation reste désactivée.":"Connexion réussie. La synchronisation reste inchangée."));
+    $("authDialog").close();$("authPassword").value="";lastSyncMessage=differentAccount?"Nouveau compte détecté — synchronisation à confirmer":"Connecté — aucune donnée envoyée";lastSyncError=false;await loadAccountContext();toast(differentAccount?"Compte différent : confirme la migration avant tout envoi.":(mode==="register"?"Compte créé. La synchronisation reste désactivée.":"Connexion réussie. La synchronisation reste inchangée."));
     if(syncEnabled())syncAll({silent:true});
   }catch(error){$("authError").textContent=error.message==="API_INDISPONIBLE"?"Impossible de joindre l’API. Vérifie qu’elle fonctionne sur http://localhost:8000.":error.message}
   finally{$("loginBtn").disabled=false;$("registerBtn").disabled=false}
@@ -611,9 +649,11 @@ $("entryDate").value=today();$("analyzeBtn").onclick=add;$("naturalEntry").onkey
 $("toggleDayStatus").onclick=toggleDay;$("closeEdit").onclick=()=>$("editDialog").close();$("cancelEdit").onclick=()=>$("editDialog").close();$("saveEdit").onclick=saveEdit;
 $("accountBtn").onclick=()=>{if(ClairApi.isAuthenticated()){nav("privacy");toast("Compte connecté. Les réglages sont dans Confidentialité.")}else $("authDialog").showModal()};
 $("closeAuth").onclick=()=>$("authDialog").close();$("loginBtn").onclick=()=>authenticate("login");$("registerBtn").onclick=()=>authenticate("register");
+$("manageProfileBtn").onclick=openProfile;$("closeProfile").onclick=()=>$("profileDialog").close();$("cancelProfile").onclick=()=>$("profileDialog").close();$("saveProfile").onclick=saveProfile;
+$("aboutBtn").onclick=()=>$("aboutDialog").showModal();$("closeAbout").onclick=()=>$("aboutDialog").close();
 $("syncNowBtn").onclick=()=>syncAll();$("disableSyncBtn").onclick=()=>{localStorage.setItem(SYNC_KEY,"no");lastSyncMessage="Synchronisation désactivée — les données distantes sont conservées";lastSyncError=false;updateAccountUi();toast("Synchronisation désactivée")};
-$("logoutBtn").onclick=()=>{ClairApi.logout();localStorage.setItem(SYNC_KEY,"no");lastSyncMessage="Déconnecté — aucune donnée locale supprimée";lastSyncError=false;updateAccountUi();toast("Déconnexion réussie")};
-$("deleteAccountBtn").onclick=async()=>{if(!confirm("Supprimer définitivement le compte distant et toutes ses données synchronisées ? Les données locales resteront sur cet appareil."))return;try{await ClairApi.deleteAccount();const store=get();detachRemoteMappings(store);save(store);ClairApi.logout();localStorage.setItem(SYNC_KEY,"no");lastSyncMessage="Compte distant supprimé";lastSyncError=false;updateAccountUi();toast("Compte distant et données synchronisées supprimés")}catch(error){toast(error.message)}};
+$("logoutBtn").onclick=()=>{ClairApi.logout();accountContext=null;localStorage.setItem(SYNC_KEY,"no");lastSyncMessage="Déconnecté — aucune donnée locale supprimée";lastSyncError=false;updateAccountUi();toast("Déconnexion réussie")};
+$("deleteAccountBtn").onclick=async()=>{if(!confirm("Supprimer définitivement le compte distant et toutes ses données synchronisées ? Les données locales resteront sur cet appareil."))return;try{await ClairApi.deleteAccount();const store=get();detachRemoteMappings(store);save(store);ClairApi.logout();accountContext=null;localStorage.setItem(SYNC_KEY,"no");lastSyncMessage="Compte distant supprimé";lastSyncError=false;updateAccountUi();toast("Compte distant et données synchronisées supprimés")}catch(error){toast(error.message)}};
 $("productLookupBtn").onclick=()=>{if(!ClairApi.isAuthenticated()){$("authDialog").showModal();toast("Connecte-toi pour interroger la base alimentaire.")}else{stopBarcodeScanner();$("productError").textContent="";$("productResults").innerHTML="";$("portionPanel").classList.add("hidden");$("productDialog").showModal();loadFavoriteProducts();$("productQuery").focus()}};
 $("closeProduct").onclick=()=>{$("productDialog").close()};$("productDialog").addEventListener("close",stopBarcodeScanner);$("startScannerBtn").onclick=startBarcodeScanner;$("stopScannerBtn").onclick=stopBarcodeScanner;$("barcodePhotoInput").onchange=scanBarcodePhoto;$("searchProductBtn").onclick=searchProduct;$("productQuery").onkeydown=event=>{if(event.key==="Enter")searchProduct()};$("addProductBtn").onclick=addSelectedProduct;$("saveFavoriteBtn").onclick=saveSelectedFavorite;$("removeFavoriteBtn").onclick=removeSelectedFavorite;
 $("recipeBtn").onclick=()=>{if(!ClairApi.isAuthenticated()){$("authDialog").showModal();toast("Connecte-toi pour utiliser les recettes.")}else{$("recipeError").textContent="";$("selectedRecipePanel").classList.add("hidden");selectedRecipe=null;recipeIngredients=[];renderRecipeIngredients();$("recipeDialog").showModal();loadRecipes();ClairApi.listFavoriteFoods().then(renderRecipeProductResults).catch(()=>{});$("recipeName").focus()}};
@@ -628,4 +668,4 @@ $("acceptConsent").onclick=()=>{localStorage.setItem(CONSENT_KEY,JSON.stringify(
 $("consentDialog").addEventListener("cancel",event=>event.preventDefault());
 window.addEventListener("beforeinstallprompt",e=>{e.preventDefault();deferredPrompt=e;$("installBtn").hidden=false});window.addEventListener("pagehide",stopBarcodeScanner);window.addEventListener("clair-barcode-ready",updateScannerAvailability);$("installBtn").onclick=()=>deferredPrompt?.prompt();if("serviceWorker"in navigator)window.addEventListener("load",()=>navigator.serviceWorker.register("service-worker.js"));updateScannerAvailability();render();
 if(PUBLIC_SHARE_TOKEN)loadPublicShare(PUBLIC_SHARE_TOKEN);else if(!localStorage.getItem(CONSENT_KEY))$("consentDialog").showModal();
-updateAccountUi();if(!PUBLIC_SHARE_TOKEN&&syncEnabled()&&ClairApi.isAuthenticated())syncAll({silent:true});
+updateAccountUi();if(ClairApi.isAuthenticated())loadAccountContext();if(!PUBLIC_SHARE_TOKEN&&syncEnabled()&&ClairApi.isAuthenticated())syncAll({silent:true});

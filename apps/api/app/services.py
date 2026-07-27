@@ -43,9 +43,6 @@ def entry_snapshot(entry: Entry) -> dict[str, Any]:
     return {
         "id": entry.id,
         "category": entry.category,
-        "title": entry.title,
-        "source": entry.source,
-        "values": entry.values,
         "estimated": entry.estimated,
         "confidence": entry.confidence,
     }

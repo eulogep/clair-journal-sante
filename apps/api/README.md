@@ -2,6 +2,8 @@
 
 Backend FastAPI du journal santé privé.
 
+Version 1.4.0 — Developed by Euloge Junior MABIALA.
+
 ## Développement rapide avec SQLite
 
 Depuis la racine :
@@ -58,4 +60,16 @@ SQLite en mémoire est réservé aux tests. PostgreSQL est la cible des environn
 
 ## Authentification
 
-Cette première version fournit des comptes locaux et des jetons HMAC courts. La cible de production est un fournisseur OIDC ; aucune intégration OIDC n’est encore implémentée.
+Cette version fournit des comptes locaux, des jetons HMAC courts et les rôles
+`student`, `coach` et `admin`. Une inscription publique est toujours créée
+comme élève et aucune route ne permet de changer son propre rôle.
+
+L’attribution contrôlée d’un rôle est une opération serveur explicite :
+
+```powershell
+cd apps\api
+..\..\.venv\Scripts\python.exe -m app.manage_roles coach@example.com coach --confirm
+```
+
+La cible de production est un fournisseur OIDC ; aucune intégration OIDC n’est
+encore implémentée.

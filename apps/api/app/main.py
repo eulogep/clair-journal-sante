@@ -23,6 +23,7 @@ from .models import (
     Recipe,
     ShareAccess,
     ShareLink,
+    StudentProfile,
     User,
     utcnow,
 )
@@ -34,6 +35,7 @@ from .openfoodfacts import (
     normalize_barcode,
     search_products,
 )
+from .profiles import router as profiles_router
 from .schemas import (
     AgentExtractRequest,
     AgentExtractResponse,
@@ -103,8 +105,9 @@ async def lifespan(_: FastAPI):
 
 app = FastAPI(
     title="Clair Health Journal API",
-    version="0.1.0",
+    version="1.4.0",
     description="API privée du journal Clair. Elle n’effectue aucun diagnostic médical.",
+    contact={"name": "Euloge Junior MABIALA"},
     lifespan=lifespan,
     docs_url=None if settings.app_env == "production" else "/docs",
     redoc_url=None if settings.app_env == "production" else "/redoc",
@@ -128,6 +131,7 @@ if settings.rate_limit_enabled and settings.app_env != "test":
         window_seconds=settings.rate_limit_window_seconds,
         trusted_proxies=settings.trusted_proxies,
     )
+app.include_router(profiles_router)
 
 
 def day_response(day: Day) -> DayResponse:
@@ -295,6 +299,7 @@ def register(payload: RegisterRequest, db: DbSession) -> TokenResponse:
     user = User(email=payload.email, password_hash=hash_password(payload.password))
     db.add(user)
     db.flush()
+    db.add(StudentProfile(user_id=user.id))
     db.add(
         ConsentReceipt(
             user_id=user.id,

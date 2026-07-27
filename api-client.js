@@ -54,6 +54,19 @@
         body: JSON.stringify({ email, password })
       }), email);
     },
+    async me() { return request("/v1/me"); },
+    async updateStudentProfile(profile) {
+      return request("/v1/me/student-profile", {
+        method: "PUT",
+        body: JSON.stringify(profile)
+      });
+    },
+    async updateCoachProfile(profile) {
+      return request("/v1/me/coach-profile", {
+        method: "PUT",
+        body: JSON.stringify(profile)
+      });
+    },
     logout() {
       sessionStorage.removeItem(TOKEN_KEY);
       sessionStorage.removeItem(EMAIL_KEY);

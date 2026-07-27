@@ -1,5 +1,24 @@
 # Modèle de données
 
+## `User`
+
+- `id`, `email`, mot de passe haché
+- `role` : `student`, `coach` ou `admin`
+- une seule table d’utilisateurs et une seule authentification
+
+## `StudentProfile`
+
+- relation un-à-un avec `User`
+- identité facultative, date de naissance et taille
+- poids cible, niveau et fréquence d’entraînement
+- objectifs, préférences alimentaires, allergies et limitations déclarées
+- le poids actuel n’est pas dupliqué : il est dérivé des entrées du journal
+
+## `CoachProfile`
+
+- relation un-à-un avec `User`
+- identité facultative, titre professionnel, biographie, spécialités et téléphone
+
 ## `Day`
 
 - `date`, `timezone`, `status`
@@ -19,7 +38,9 @@
 ## `AuditEvent`
 
 - `id`, `action`, `entryId`, `category`
-- `before`, `after`, `at`
+- instantanés minimaux `before` et `after` : identifiant, catégorie, estimation et confiance
+- aucun titre, texte source ou valeur de santé du journal n’est dupliqué
+- horodatage de l’action
 
 ## `ProductCache`
 
@@ -63,3 +84,6 @@
 - Un favori appartient à un seul utilisateur et référence un produit mis en cache.
 - Une recette appartient à un seul utilisateur.
 - Les nutriments d’une recette sont recalculés depuis ses ingrédients ; une donnée manquante n’est pas remplacée par zéro.
+- Le rôle d’un compte est contrôlé côté serveur et n’est jamais accepté à l’inscription.
+- Un profil spécialisé appartient exactement au même utilisateur que son compte.
+- Seul le profil correspondant au rôle courant est exposé par `/v1/me`.

@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="fr">
 <head>
-  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#f7f4ed"><meta name="referrer" content="no-referrer">
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#f7f4ed"><meta name="referrer" content="no-referrer"><meta name="author" content="Euloge Junior MABIALA"><meta name="application-version" content="1.4.0">
   <title>Clair — Journal santé privé</title><link rel="manifest" href="manifest.webmanifest"><link rel="stylesheet" href="styles.css"><link rel="stylesheet" href="share.css">
 </head>
 <body>
@@ -50,9 +50,10 @@
       <section class="sync-panel">
         <p class="eyebrow">SYNCHRONISATION CHIFFRÉE EN TRANSIT</p>
         <h2 id="syncTitle">Aucun compte connecté</h2>
+        <p id="accountRole" class="account-role hidden"></p>
         <p id="syncDescription">La connexion seule n’envoie aucune donnée. La migration vers le serveur demande une action séparée.</p>
         <div class="sync-status"><span id="syncIndicator"></span><strong id="syncStatus">Stockage local uniquement</strong></div>
-        <div class="data-actions"><button id="syncNowBtn" class="button primary" disabled>Activer et synchroniser</button><button id="disableSyncBtn" class="button outline hidden">Désactiver la synchronisation</button><button id="logoutBtn" class="button outline hidden">Se déconnecter</button><button id="deleteAccountBtn" class="button danger hidden">Supprimer le compte distant</button></div>
+        <div class="data-actions"><button id="manageProfileBtn" class="button outline hidden">Modifier mon profil</button><button id="syncNowBtn" class="button primary" disabled>Activer et synchroniser</button><button id="disableSyncBtn" class="button outline hidden">Désactiver la synchronisation</button><button id="logoutBtn" class="button outline hidden">Se déconnecter</button><button id="deleteAccountBtn" class="button danger hidden">Supprimer le compte distant</button></div>
       </section>
       <section class="sync-panel share-management">
         <p class="eyebrow">LIENS DE PARTAGE</p>
@@ -63,6 +64,51 @@
       </section>
     </section>
   </main>
+  <footer class="app-footer"><span>Developed by Euloge Junior MABIALA</span><button id="aboutBtn" type="button">À propos</button><span>Version 1.4.0</span></footer>
+  <dialog id="profileDialog" class="profile-dialog">
+    <button id="closeProfile" class="dialog-close" aria-label="Fermer">×</button>
+    <p class="eyebrow">PROFIL DU COMPTE</p>
+    <h2 id="profileTitle">Mon profil</h2>
+    <p id="profileRoleNotice" class="share-help"></p>
+    <section id="studentProfileFields" class="profile-fields hidden">
+      <div class="profile-grid">
+        <label>Prénom<input id="studentFirstName" maxlength="100" autocomplete="given-name"></label>
+        <label>Nom<input id="studentLastName" maxlength="100" autocomplete="family-name"></label>
+        <label>Date de naissance<input id="studentBirthDate" type="date"></label>
+        <label>Taille (cm)<input id="studentHeight" type="number" min="50" max="300" step=".1"></label>
+        <label>Poids cible (kg)<input id="studentTargetWeight" type="number" min="20" max="500" step=".1"></label>
+        <label>Niveau
+          <select id="studentFitnessLevel"><option value="">Non renseigné</option><option value="beginner">Débutant</option><option value="intermediate">Intermédiaire</option><option value="advanced">Avancé</option></select>
+        </label>
+        <label>Entraînements par semaine<input id="studentTrainingFrequency" type="number" min="0" max="21" step="1"></label>
+      </div>
+      <label>Objectifs, séparés par des virgules<input id="studentGoals" maxlength="2000"></label>
+      <label>Préférences alimentaires, séparées par des virgules<input id="studentDietaryPreferences" maxlength="2000"></label>
+      <label>Allergies déclarées, séparées par des virgules<input id="studentAllergies" maxlength="2000"></label>
+      <label>Limitations physiques déclarées, séparées par des virgules<input id="studentPhysicalLimitations" maxlength="2000"></label>
+      <p class="share-help">Ces informations sont déclarées par toi et ne font l’objet d’aucune interprétation médicale automatique. Le poids actuel reste calculé depuis ton journal, sans copie dans le profil.</p>
+    </section>
+    <section id="coachProfileFields" class="profile-fields hidden">
+      <div class="profile-grid">
+        <label>Prénom<input id="coachFirstName" maxlength="100" autocomplete="given-name"></label>
+        <label>Nom<input id="coachLastName" maxlength="100" autocomplete="family-name"></label>
+        <label>Titre professionnel<input id="coachProfessionalTitle" maxlength="160"></label>
+        <label>Téléphone<input id="coachPhone" type="tel" maxlength="40" autocomplete="tel"></label>
+      </div>
+      <label>Spécialités, séparées par des virgules<input id="coachSpecialties" maxlength="2000"></label>
+      <label>Biographie<textarea id="coachBiography" rows="4" maxlength="2000"></textarea></label>
+    </section>
+    <p id="profileError" class="notice" role="alert"></p>
+    <div class="dialog-actions"><button id="cancelProfile" class="button outline">Annuler</button><button id="saveProfile" class="button primary">Enregistrer</button></div>
+  </dialog>
+  <dialog id="aboutDialog" class="about-dialog">
+    <button id="closeAbout" class="dialog-close" aria-label="Fermer">×</button>
+    <p class="eyebrow">À PROPOS</p>
+    <h2>Clair — Journal santé privé</h2>
+    <p>Clair aide à structurer un journal personnel de santé et de bien-être. Il ne réalise aucun diagnostic et ne remplace pas un professionnel de santé.</p>
+    <p><strong>Version 1.4.0</strong></p>
+    <p>Developed by Euloge Junior MABIALA</p>
+  </dialog>
   <dialog id="summaryDialog">
     <button id="closeSummary" class="dialog-close">×</button><p class="eyebrow">BILAN QUOTIDIEN</p><pre id="summaryText"></pre>
     <fieldset class="share-options">

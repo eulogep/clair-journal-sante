@@ -1,8 +1,10 @@
 openapi: 3.1.0
 info:
   title: Clair Health Journal API
-  version: 0.1.0
+  version: 1.4.0
   description: API privée du journal Clair. Le schéma exécutable complet est servi sur /openapi.json.
+  contact:
+    name: Euloge Junior MABIALA
 servers:
   - url: http://localhost:8000
 paths:
@@ -30,6 +32,29 @@ paths:
       responses:
         "200": { description: Jeton créé }
         "401": { description: Identifiants invalides }
+  /v1/me:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: Lire le compte courant, son rôle serveur et son profil spécialisé
+      responses:
+        "200": { description: Compte et profil correspondant au rôle }
+        "401": { description: Authentification requise }
+  /v1/me/student-profile:
+    put:
+      security: [{ bearerAuth: [] }]
+      summary: Mettre à jour le profil du compte élève courant
+      responses:
+        "200": { description: Profil élève validé et enregistré }
+        "403": { description: Le compte n’a pas le rôle élève }
+        "422": { description: Profil invalide }
+  /v1/me/coach-profile:
+    put:
+      security: [{ bearerAuth: [] }]
+      summary: Mettre à jour le profil du compte coach courant
+      responses:
+        "200": { description: Profil coach validé et enregistré }
+        "403": { description: Le compte n’a pas le rôle coach }
+        "422": { description: Profil invalide }
   /v1/agent/extract:
     post:
       security: [{ bearerAuth: [] }]

@@ -2,6 +2,8 @@
 
 Prototype PWA local d’un journal santé intelligent.
 
+Version 1.4.0 — Developed by Euloge Junior MABIALA.
+
 Le dépôt contient aussi un backend FastAPI dans `apps/api`, avec comptes locaux de développement, isolation des utilisateurs, audit et idempotence persistante.
 
 ## Fonctionnalités
@@ -20,6 +22,8 @@ Le dépôt contient aussi un backend FastAPI dans `apps/api`, avec comptes locau
 - Liens temporaires et révocables limités à des catégories explicites
 - Historique des consultations sans stockage de l’adresse IP du lecteur
 - Compte, migration volontaire et synchronisation avec reprise en cas de panne
+- Rôles serveur `student`, `coach` et `admin`, avec profils spécialisés
+- Profil élève ou coach modifiable sans permettre de changer son propre rôle
 - Recherche explicite et code-barres Open Food Facts avec cache serveur
 - Scan caméra des codes-barres EAN/UPC sur les navigateurs compatibles
 - Produits favoris synchronisés avec portion habituelle
@@ -79,3 +83,9 @@ sauvegardes vérifiées.
 - La synchronisation chiffre le transport, mais pas encore les données applicatives de bout en bout
 - Les données Open Food Facts peuvent être incomplètes ou erronées
 - Aucun diagnostic ou conseil médical
+
+## À propos
+
+Clair est développé par Euloge Junior MABIALA. La version et cette signature
+sont également visibles dans les métadonnées et dans la page « À propos » de
+l’application.

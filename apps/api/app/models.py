@@ -4,6 +4,7 @@ from typing import Any
 
 from sqlalchemy import (
     Boolean,
+    CheckConstraint,
     Date,
     DateTime,
     Float,
@@ -29,10 +30,16 @@ def uuid4() -> str:
 
 class User(Base):
     __tablename__ = "users"
+    __table_args__ = (
+        CheckConstraint(
+            "role IN ('student', 'coach', 'admin')", name="ck_users_role"
+        ),
+    )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uuid4)
     email: Mapped[str] = mapped_column(String(320), unique=True, index=True)
     password_hash: Mapped[str] = mapped_column(String(512))
+    role: Mapped[str] = mapped_column(String(16), default="student")
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utcnow
     )
@@ -51,6 +58,77 @@ class User(Base):
     share_links: Mapped[list["ShareLink"]] = relationship(
         back_populates="user", cascade="all, delete-orphan"
     )
+    coach_profile: Mapped["CoachProfile | None"] = relationship(
+        back_populates="user", cascade="all, delete-orphan", uselist=False
+    )
+    student_profile: Mapped["StudentProfile | None"] = relationship(
+        back_populates="user", cascade="all, delete-orphan", uselist=False
+    )
+
+
+class CoachProfile(Base):
+    __tablename__ = "coach_profiles"
+
+    user_id: Mapped[str] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+    )
+    first_name: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    last_name: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    professional_title: Mapped[str | None] = mapped_column(
+        String(160), nullable=True
+    )
+    biography: Mapped[str | None] = mapped_column(Text, nullable=True)
+    specialties: Mapped[list[str]] = mapped_column(JSON, default=list)
+    phone: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, onupdate=utcnow
+    )
+    user: Mapped[User] = relationship(back_populates="coach_profile")
+
+
+class StudentProfile(Base):
+    __tablename__ = "student_profiles"
+    __table_args__ = (
+        CheckConstraint(
+            "height_cm IS NULL OR (height_cm >= 50 AND height_cm <= 300)",
+            name="ck_student_profiles_height",
+        ),
+        CheckConstraint(
+            "target_weight_kg IS NULL OR "
+            "(target_weight_kg >= 20 AND target_weight_kg <= 500)",
+            name="ck_student_profiles_target_weight",
+        ),
+        CheckConstraint(
+            "training_frequency IS NULL OR "
+            "(training_frequency >= 0 AND training_frequency <= 21)",
+            name="ck_student_profiles_training_frequency",
+        ),
+    )
+
+    user_id: Mapped[str] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+    )
+    first_name: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    last_name: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    birth_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    height_cm: Mapped[float | None] = mapped_column(Float, nullable=True)
+    target_weight_kg: Mapped[float | None] = mapped_column(Float, nullable=True)
+    fitness_level: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    goals: Mapped[list[str]] = mapped_column(JSON, default=list)
+    dietary_preferences: Mapped[list[str]] = mapped_column(JSON, default=list)
+    allergies: Mapped[list[str]] = mapped_column(JSON, default=list)
+    physical_limitations: Mapped[list[str]] = mapped_column(JSON, default=list)
+    training_frequency: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, onupdate=utcnow
+    )
+    user: Mapped[User] = relationship(back_populates="student_profile")
 
 
 class Day(Base):

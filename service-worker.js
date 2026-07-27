@@ -1,5 +1,6 @@
-const CACHE = "clair-journal-v18";
+const CACHE = "clair-journal-v19";
 const ASSETS = ["./", "./index.html", "./styles.css", "./share.css", "./api-client.js", "./barcode-polyfill-loader.js", "./barcode-scanner.js", "./app.js", "./manifest.webmanifest", "./icon.svg", "./vendor/barcode/zbar-wasm.js", "./vendor/barcode/zbar.wasm", "./vendor/barcode/barcode-detector-polyfill.js"];
+const STATIC_PATHS = new Set(ASSETS.map(asset => new URL(asset, self.location.href).pathname));
 
 self.addEventListener("install", event => {
   event.waitUntil(caches.open(CACHE).then(cache => cache.addAll(ASSETS)));
@@ -15,13 +16,23 @@ self.addEventListener("activate", event => {
 
 self.addEventListener("fetch", event => {
   if (event.request.method !== "GET") return;
+  const url = new URL(event.request.url);
+  if (url.origin !== self.location.origin) return;
+  if (event.request.mode !== "navigate" && !STATIC_PATHS.has(url.pathname)) return;
   event.respondWith(
     fetch(event.request)
       .then(response => {
-        const copy = response.clone();
-        caches.open(CACHE).then(cache => cache.put(event.request, copy));
+        if (response.ok && response.type === "basic") {
+          const copy = response.clone();
+          caches.open(CACHE).then(cache => cache.put(event.request, copy));
+        }
         return response;
       })
-      .catch(() => caches.match(event.request).then(cached => cached || caches.match("./index.html")))
+      .catch(async () => {
+        const cached = await caches.match(event.request);
+        if (cached) return cached;
+        if (event.request.mode === "navigate") return caches.match("./index.html");
+        return Response.error();
+      })
   );
 });

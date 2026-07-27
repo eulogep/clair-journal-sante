@@ -1,5 +1,15 @@
 # Journal des modifications
 
+## 1.4.0 — 2026-07-27
+
+- Rôles serveur `student`, `coach` et `admin` sur la table utilisateur existante
+- Profils spécialisés élève et coach, validés et isolés par compte
+- Migration des comptes existants vers le rôle élève avec profil associé
+- Route `/v1/me` et mises à jour de profil autorisées selon le rôle
+- Écran de profil, page À propos et signature de l’application
+- Cache PWA limité aux ressources statiques, sans interception des réponses API authentifiées
+- Tests de migration SQLite et PostgreSQL 17
+
 ## 1.3.0 — 2026-07-27
 
 - Validation stricte de la configuration HTTPS en production

@@ -12,13 +12,15 @@ import pytest
 import httpx
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from sqlalchemy import select
 
 from app.agent import AgentExtractor
 from app.config import Settings
 from app.database import Base, SessionLocal, engine
 from app.hardening import MemoryRateLimiter, RateLimitMiddleware
+from app.manage_roles import assign_role
 from app.main import app
-from app.models import ProductCache, ShareLink
+from app.models import AuditEvent, ProductCache, ShareLink
 from app.openfoodfacts import OpenFoodFactsUnavailable, get_open_food_facts_client
 from app.schemas import AgentExtractRequest
 
@@ -140,6 +142,9 @@ def test_openapi_schema_contains_public_routes():
     schema = app.openapi()
     assert len(schema["paths"]) >= 8
     assert "/v1/entries" in schema["paths"]
+    assert "/v1/me" in schema["paths"]
+    assert schema["info"]["version"] == "1.4.0"
+    assert schema["info"]["contact"]["name"] == "Euloge Junior MABIALA"
 
 
 def test_register_login_and_reject_duplicate(client: TestClient):
@@ -157,6 +162,93 @@ def test_register_login_and_reject_duplicate(client: TestClient):
     assert login.status_code == 200
 
 
+def test_student_role_and_profile_are_server_controlled(client: TestClient):
+    token = register(client, "student@example.com")
+    me = client.get("/v1/me", headers=headers(token))
+    assert me.status_code == 200
+    assert me.json()["role"] == "student"
+    assert me.json()["student_profile"]["first_name"] is None
+    assert me.json()["coach_profile"] is None
+
+    updated = client.put(
+        "/v1/me/student-profile",
+        headers=headers(token),
+        json={
+            "first_name": "  Euloge ",
+            "last_name": "MABIALA",
+            "height_cm": 181,
+            "target_weight_kg": 82,
+            "fitness_level": "intermediate",
+            "goals": ["Régularité", "Régularité", "  Hydratation  "],
+            "training_frequency": 4,
+        },
+    )
+    assert updated.status_code == 200
+    assert updated.json()["first_name"] == "Euloge"
+    assert updated.json()["goals"] == ["Régularité", "Hydratation"]
+
+    assert (
+        client.put(
+            "/v1/me/coach-profile",
+            headers=headers(token),
+            json={"professional_title": "Coach"},
+        ).status_code
+        == 403
+    )
+    assert client.put("/v1/me", headers=headers(token), json={"role": "coach"}).status_code == 405
+
+
+def test_registration_cannot_choose_role_and_coach_profile_requires_server_role(
+    client: TestClient,
+):
+    injected = client.post(
+        "/v1/auth/register",
+        json={
+            "email": "injected@example.com",
+            "password": "correct-horse-battery-staple",
+            "role": "coach",
+        },
+    )
+    assert injected.status_code == 422
+
+    token = register(client, "coach@example.com")
+    with SessionLocal() as db:
+        coach = assign_role(db, "coach@example.com", "coach")
+        assert coach.coach_profile is not None
+
+    me = client.get("/v1/me", headers=headers(token))
+    assert me.status_code == 200
+    assert me.json()["role"] == "coach"
+    assert me.json()["student_profile"] is None
+
+    updated = client.put(
+        "/v1/me/coach-profile",
+        headers=headers(token),
+        json={
+            "first_name": "Thibault",
+            "professional_title": "Coach sportif",
+            "specialties": ["Préparation physique"],
+        },
+    )
+    assert updated.status_code == 200
+    assert updated.json()["first_name"] == "Thibault"
+    assert updated.json()["professional_title"] == "Coach sportif"
+
+
+def test_profiles_are_isolated_between_users(client: TestClient):
+    alice_token = register(client, "profile-alice@example.com")
+    bob_token = register(client, "profile-bob@example.com")
+    client.put(
+        "/v1/me/student-profile",
+        headers=headers(alice_token),
+        json={"first_name": "Alice", "allergies": ["Information déclarée"]},
+    )
+    bob = client.get("/v1/me", headers=headers(bob_token))
+    assert bob.status_code == 200
+    assert bob.json()["student_profile"]["first_name"] is None
+    assert bob.json()["student_profile"]["allergies"] == []
+
+
 def test_entry_idempotency_and_totals(client: TestClient):
     token = register(client, "alice@example.com")
     first = client.post(
@@ -171,6 +263,17 @@ def test_entry_idempotency_and_totals(client: TestClient):
     assert day.status_code == 200
     assert len(day.json()["entries"]) == 1
     assert day.json()["totals"]["calories_estimated"] == 260
+    with SessionLocal() as db:
+        audit_event = db.scalar(select(AuditEvent).where(AuditEvent.action == "create"))
+        assert audit_event is not None
+        assert set(audit_event.after or {}) <= {
+            "id",
+            "category",
+            "estimated",
+            "confidence",
+        }
+        assert "source" not in (audit_event.after or {})
+        assert "values" not in (audit_event.after or {})
 
 
 def test_idempotency_key_rejects_different_payload(client: TestClient):

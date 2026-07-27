@@ -8,6 +8,8 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 
 
 class RegisterRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     email: str = Field(min_length=3, max_length=320)
     password: str = Field(min_length=12, max_length=200)
     consent_scope: str = "health-journal-storage"
@@ -31,6 +33,124 @@ class TokenResponse(BaseModel):
     access_token: str
     token_type: Literal["bearer"] = "bearer"
     expires_in: int
+
+
+UserRole = Literal["student", "coach", "admin"]
+FitnessLevel = Literal["beginner", "intermediate", "advanced"]
+
+
+class CoachProfileUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    first_name: str | None = Field(default=None, max_length=100)
+    last_name: str | None = Field(default=None, max_length=100)
+    professional_title: str | None = Field(default=None, max_length=160)
+    biography: str | None = Field(default=None, max_length=2_000)
+    specialties: list[str] | None = Field(default=None, max_length=20)
+    phone: str | None = Field(default=None, max_length=40)
+
+    @field_validator(
+        "first_name", "last_name", "professional_title", "biography", "phone"
+    )
+    @classmethod
+    def normalize_optional_text(cls, value: str | None) -> str | None:
+        normalized = value.strip() if value is not None else None
+        return normalized or None
+
+    @field_validator("specialties")
+    @classmethod
+    def normalize_specialties(cls, value: list[str] | None) -> list[str] | None:
+        return normalize_profile_list(value)
+
+
+class StudentProfileUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    first_name: str | None = Field(default=None, max_length=100)
+    last_name: str | None = Field(default=None, max_length=100)
+    birth_date: date | None = None
+    height_cm: float | None = Field(default=None, ge=50, le=300)
+    target_weight_kg: float | None = Field(default=None, ge=20, le=500)
+    fitness_level: FitnessLevel | None = None
+    goals: list[str] | None = Field(default=None, max_length=20)
+    dietary_preferences: list[str] | None = Field(default=None, max_length=20)
+    allergies: list[str] | None = Field(default=None, max_length=20)
+    physical_limitations: list[str] | None = Field(default=None, max_length=20)
+    training_frequency: int | None = Field(default=None, ge=0, le=21)
+
+    @field_validator("birth_date")
+    @classmethod
+    def reject_future_birth_date(cls, value: date | None) -> date | None:
+        if value is not None and value > date.today():
+            raise ValueError("La date de naissance ne peut pas être future")
+        return value
+
+    @field_validator("first_name", "last_name")
+    @classmethod
+    def normalize_name(cls, value: str | None) -> str | None:
+        normalized = value.strip() if value is not None else None
+        return normalized or None
+
+    @field_validator(
+        "goals", "dietary_preferences", "allergies", "physical_limitations"
+    )
+    @classmethod
+    def normalize_lists(cls, value: list[str] | None) -> list[str] | None:
+        return normalize_profile_list(value)
+
+
+def normalize_profile_list(value: list[str] | None) -> list[str] | None:
+    if value is None:
+        return None
+    normalized: list[str] = []
+    for item in value:
+        cleaned = item.strip()
+        if not cleaned:
+            continue
+        if len(cleaned) > 160:
+            raise ValueError("Chaque élément est limité à 160 caractères")
+        if cleaned not in normalized:
+            normalized.append(cleaned)
+    return normalized
+
+
+class CoachProfileResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    first_name: str | None
+    last_name: str | None
+    professional_title: str | None
+    biography: str | None
+    specialties: list[str]
+    phone: str | None
+    created_at: datetime
+    updated_at: datetime
+
+
+class StudentProfileResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    first_name: str | None
+    last_name: str | None
+    birth_date: date | None
+    height_cm: float | None
+    target_weight_kg: float | None
+    fitness_level: FitnessLevel | None
+    goals: list[str]
+    dietary_preferences: list[str]
+    allergies: list[str]
+    physical_limitations: list[str]
+    training_frequency: int | None
+    created_at: datetime
+    updated_at: datetime
+
+
+class CurrentUserResponse(BaseModel):
+    id: str
+    email: str
+    role: UserRole
+    coach_profile: CoachProfileResponse | None = None
+    student_profile: StudentProfileResponse | None = None
 
 
 class EntryCreate(BaseModel):

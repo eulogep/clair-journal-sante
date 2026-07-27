@@ -20,6 +20,25 @@ const context = {
     calls.push({ url, options });
     if (url.endsWith("/health")) return response(200, { status: "ok" });
     if (url.endsWith("/v1/auth/register")) return response(201, { access_token: "signed-token", token_type: "bearer", expires_in: 3600 });
+    if (url.endsWith("/v1/me/student-profile")) return response(200, {
+      first_name: "Alice", last_name: null, birth_date: null, height_cm: 170,
+      target_weight_kg: null, fitness_level: "beginner", goals: ["Bouger"],
+      dietary_preferences: [], allergies: [], physical_limitations: [],
+      training_frequency: 3, created_at: "2026-07-27T10:00:00Z",
+      updated_at: "2026-07-27T10:00:00Z"
+    });
+    if (url.endsWith("/v1/me") && (!options.method || options.method === "GET")) {
+      return response(200, {
+        id: "user-1", email: "alice@example.com", role: "student",
+        coach_profile: null, student_profile: {
+          first_name: null, last_name: null, birth_date: null, height_cm: null,
+          target_weight_kg: null, fitness_level: null, goals: [],
+          dietary_preferences: [], allergies: [], physical_limitations: [],
+          training_frequency: null, created_at: "2026-07-27T10:00:00Z",
+          updated_at: "2026-07-27T10:00:00Z"
+        }
+      });
+    }
     if (url.endsWith("/v1/agent/extract")) return response(200, {
       entries: [{
         date: "2026-07-26", timezone: "Europe/Paris", category: "sleep",
@@ -110,6 +129,16 @@ assert.deepEqual(await api.health(), { status: "ok" });
 await api.register("alice@example.com", "correct-horse-battery-staple");
 assert.equal(api.isAuthenticated(), true);
 assert.equal(api.email(), "alice@example.com");
+const me = await api.me();
+assert.equal(me.role, "student");
+const profile = await api.updateStudentProfile({
+  first_name: "Alice", height_cm: 170, fitness_level: "beginner",
+  goals: ["Bouger"], training_frequency: 3
+});
+assert.equal(profile.first_name, "Alice");
+const profileCall = calls.at(-1);
+assert.equal(profileCall.options.method, "PUT");
+assert.equal(profileCall.options.headers.Authorization, "Bearer signed-token");
 
 const extraction = await api.extractJournal("J’ai dormi 8 h", "2026-07-26");
 assert.equal(extraction.provider, "openai");
