@@ -7,8 +7,15 @@ from fastapi import HTTPException, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from .models import AuditEvent, Day, Entry, IdempotencyRecord
-from .schemas import DailyTotals, EntryCreate
+from .models import (
+    AuditEvent,
+    Day,
+    Entry,
+    IdempotencyRecord,
+    Notification,
+    utcnow,
+)
+from .schemas import DailyTotals, DayResponse, EntryCreate, EntryResponse
 
 
 def get_owned_day(db: Session, user_id: str, day_date: date) -> Day | None:
@@ -21,11 +28,16 @@ def get_or_create_day(db: Session, user_id: str, payload: EntryCreate) -> Day:
         day = Day(user_id=user_id, date=payload.date, timezone=payload.timezone)
         db.add(day)
         db.flush()
-    if day.status == "closed":
+    if day_is_locked(day):
         raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT, detail="Cette journée est clôturée"
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Ce rapport doit être rouvert avant modification",
         )
     return day
+
+
+def day_is_locked(day: Day) -> bool:
+    return day.status in {"completed", "reviewed", "closed"}
 
 
 def get_owned_entry(db: Session, user_id: str, entry_id: str) -> Entry:
@@ -67,6 +79,44 @@ def write_audit(
     )
 
 
+def upsert_notification(
+    db: Session,
+    *,
+    recipient_id: str,
+    notification_type: str,
+    title: str,
+    body: str,
+    related_entity_type: str,
+    related_entity_id: str,
+) -> Notification:
+    notification = db.scalar(
+        select(Notification).where(
+            Notification.recipient_id == recipient_id,
+            Notification.type == notification_type,
+            Notification.related_entity_type == related_entity_type,
+            Notification.related_entity_id == related_entity_id,
+        )
+    )
+    now = utcnow()
+    if notification is None:
+        notification = Notification(
+            recipient_id=recipient_id,
+            type=notification_type,
+            title=title,
+            body=body,
+            related_entity_type=related_entity_type,
+            related_entity_id=related_entity_id,
+            created_at=now,
+        )
+        db.add(notification)
+    else:
+        notification.title = title
+        notification.body = body
+        notification.read_at = None
+        notification.created_at = now
+    return notification
+
+
 def request_hash(payload: EntryCreate) -> str:
     body = json.dumps(
         payload.model_dump(mode="json"), sort_keys=True, separators=(",", ":")
@@ -86,6 +136,23 @@ def daily_totals(entries: list[Entry]) -> DailyTotals:
         if entry.category == "hydration":
             totals.water_ml += float(values.get("ml", 0) or 0)
     return totals
+
+
+def day_response(day: Day) -> DayResponse:
+    return DayResponse(
+        id=day.id,
+        date=day.date,
+        timezone=day.timezone,
+        status=day.status,
+        entries=[EntryResponse.model_validate(entry) for entry in day.entries],
+        totals=daily_totals(day.entries),
+        completed_at=day.completed_at,
+        reviewed_at=day.reviewed_at,
+        reviewed_by=day.reviewed_by_id,
+        reopened_at=day.reopened_at,
+        created_at=day.created_at,
+        updated_at=day.updated_at,
+    )
 
 
 def find_idempotency(db: Session, user_id: str, key: str) -> IdempotencyRecord | None:

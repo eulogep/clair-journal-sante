@@ -41,9 +41,18 @@
 
 ## `Day`
 
-- `date`, `timezone`, `status`
+- `date`, `timezone`, `status` : `draft`, `completed`, `reviewed` ou `reopened`
+- `completed_at`, `reviewed_at`, `reviewed_by_id`, `reopened_at`
 - `entries[]`
 - `createdAt`, `updatedAt`
+
+## `Notification`
+
+- destinataire unique (`recipient_id`)
+- type fermé, titre et corps volontairement génériques
+- type et identifiant de l’objet lié, sans copie de donnée de santé
+- `read_at` facultatif et `created_at`
+- unicité par destinataire, type et objet lié pour éviter les doublons
 
 ## `Entry`
 
@@ -99,7 +108,10 @@
 - Une correction conserve l’identifiant de l’entrée.
 - Les totaux sont recalculés depuis les entrées, jamais stockés comme vérité indépendante.
 - Les symptômes, la digestion et les notes sont privés par défaut.
-- Une journée clôturée refuse les ajouts et modifications jusqu’à sa réouverture.
+- Un rapport complété ou relu refuse les ajouts et modifications jusqu’à sa réouverture.
+- Un rapport ne peut être relu que s’il est complété.
+- Une réouverture invalide la relecture précédente sans supprimer son historique de complétion.
+- Une notification ne contient ni texte source, ni mesure, ni valeur de santé.
 - Une portion de produit est toujours recalculée depuis les valeurs normalisées pour 100 g.
 - Un favori appartient à un seul utilisateur et référence un produit mis en cache.
 - Une recette appartient à un seul utilisateur.

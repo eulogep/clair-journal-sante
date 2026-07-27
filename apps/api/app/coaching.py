@@ -27,7 +27,12 @@ from .schemas import (
     InvitationTokenRequest,
     PublicShareEntry,
 )
-from .services import daily_totals, get_owned_day, write_audit
+from .services import (
+    daily_totals,
+    get_owned_day,
+    upsert_notification,
+    write_audit,
+)
 from .sharing import sanitized_entry, token_digest
 
 
@@ -218,6 +223,22 @@ def create_coach_invitation(
     )
     db.add(invitation)
     db.flush()
+    invited_user = db.scalar(
+        select(User).where(
+            User.email == payload.invited_email,
+            User.role == "student",
+        )
+    )
+    if invited_user is not None:
+        upsert_notification(
+            db,
+            recipient_id=invited_user.id,
+            notification_type="coach_invitation_received",
+            title="Invitation reçue",
+            body="Un coach vous invite à partager votre journal.",
+            related_entity_type="coach_invitation",
+            related_entity_id=invitation.id,
+        )
     write_audit(
         db,
         user.id,
@@ -352,6 +373,15 @@ def accept_coach_invitation(
         for key, value in payload.permissions.model_dump().items():
             setattr(permission_record, key, value)
     invitation.accepted_at = now
+    upsert_notification(
+        db,
+        recipient_id=invitation.coach_id,
+        notification_type="coach_invitation_accepted",
+        title="Invitation acceptée",
+        body="Un élève a accepté votre invitation.",
+        related_entity_type="coach_invitation",
+        related_entity_id=invitation.id,
+    )
     write_audit(
         db,
         user.id,
@@ -384,6 +414,15 @@ def decline_coach_invitation(
     require_role(user, "student")
     invitation = active_invitation_for_user(db, payload.token, user, lock=True)
     invitation.declined_at = utcnow()
+    upsert_notification(
+        db,
+        recipient_id=invitation.coach_id,
+        notification_type="coach_invitation_declined",
+        title="Invitation refusée",
+        body="Un élève a refusé votre invitation.",
+        related_entity_type="coach_invitation",
+        related_entity_id=invitation.id,
+    )
     write_audit(
         db,
         user.id,
@@ -536,9 +575,14 @@ def read_authorized_student_day(
     ]
     return CoachDayResponse(
         date=day.date,
+        status=day.status,
         entries=[
             PublicShareEntry.model_validate(sanitized_entry(entry))
             for entry in allowed_entries
         ],
         totals=daily_totals(allowed_entries),
+        completed_at=day.completed_at,
+        reviewed_at=day.reviewed_at,
+        reviewed_by=day.reviewed_by_id,
+        reopened_at=day.reopened_at,
     )

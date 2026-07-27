@@ -25,3 +25,9 @@ donne encore accès à aucun endpoint supplémentaire.
 
 Une permission retirée est utilisée dès la requête suivante. Une relation
 révoquée rend toutes les permissions inopérantes.
+
+La relecture d’un rapport exige en plus une session coach valide, une relation
+`accepted`, le bon `student_id` et au moins une permission correspondant à une
+catégorie du journal (`can_view_nutrition` à `can_view_notes`). La permission
+future `can_view_progress_photos` ne donne pas, à elle seule, accès à la
+relecture d’un rapport quotidien.

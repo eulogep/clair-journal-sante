@@ -250,15 +250,26 @@ class DayResponse(BaseModel):
     id: str
     date: date
     timezone: str
-    status: Literal["open", "closed"]
+    status: Literal["draft", "completed", "reviewed", "reopened"]
     entries: list[EntryResponse]
     totals: DailyTotals
+    completed_at: datetime | None
+    reviewed_at: datetime | None
+    reviewed_by: str | None
+    reopened_at: datetime | None
     created_at: datetime
     updated_at: datetime
 
 
 class DayStatusUpdate(BaseModel):
-    status: Literal["open", "closed"]
+    status: Literal[
+        "open",
+        "closed",
+        "draft",
+        "completed",
+        "reviewed",
+        "reopened",
+    ]
 
 
 class ProductResponse(BaseModel):
@@ -589,5 +600,33 @@ class CoachStudentRelationshipResponse(BaseModel):
 
 class CoachDayResponse(BaseModel):
     date: date
+    status: Literal["draft", "completed", "reviewed", "reopened"]
     entries: list[PublicShareEntry]
     totals: DailyTotals
+    completed_at: datetime | None
+    reviewed_at: datetime | None
+    reviewed_by: str | None
+    reopened_at: datetime | None
+
+
+class NotificationResponse(BaseModel):
+    id: str
+    recipient_id: str
+    type: Literal[
+        "coach_invitation_received",
+        "coach_invitation_accepted",
+        "coach_invitation_declined",
+        "student_report_completed",
+        "coach_report_reviewed",
+        "coach_comment_added",
+        "goal_assigned",
+        "task_completed",
+        "progress_photo_uploaded",
+        "onedrive_connection_lost",
+    ]
+    title: str
+    body: str
+    related_entity_type: str
+    related_entity_id: str
+    read_at: datetime | None
+    created_at: datetime

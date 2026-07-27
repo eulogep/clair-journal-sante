@@ -37,6 +37,11 @@ from .openfoodfacts import (
     search_products,
 )
 from .profiles import router as profiles_router
+from .reports import (
+    complete_report_record,
+    reopen_report_record,
+    router as reports_router,
+)
 from .schemas import (
     AgentExtractRequest,
     AgentExtractResponse,
@@ -82,7 +87,8 @@ from .sharing import (
     token_digest,
 )
 from .services import (
-    daily_totals,
+    day_is_locked,
+    day_response,
     entry_snapshot,
     find_idempotency,
     get_or_create_day,
@@ -106,7 +112,7 @@ async def lifespan(_: FastAPI):
 
 app = FastAPI(
     title="Clair Health Journal API",
-    version="1.5.0",
+    version="1.6.0",
     description="API privée du journal Clair. Elle n’effectue aucun diagnostic médical.",
     contact={"name": "Euloge Junior MABIALA"},
     lifespan=lifespan,
@@ -134,19 +140,7 @@ if settings.rate_limit_enabled and settings.app_env != "test":
     )
 app.include_router(profiles_router)
 app.include_router(coaching_router)
-
-
-def day_response(day: Day) -> DayResponse:
-    return DayResponse(
-        id=day.id,
-        date=day.date,
-        timezone=day.timezone,
-        status=day.status,
-        entries=[EntryResponse.model_validate(entry) for entry in day.entries],
-        totals=daily_totals(day.entries),
-        created_at=day.created_at,
-        updated_at=day.updated_at,
-    )
+app.include_router(reports_router)
 
 
 @app.get("/health")
@@ -367,22 +361,23 @@ def update_day_status(
     day_date: date, payload: DayStatusUpdate, db: DbSession, user: CurrentUser
 ) -> DayResponse:
     day = get_owned_day(db, user.id, day_date)
+    created = day is None
     if day is None:
         day = Day(user_id=user.id, date=day_date)
         db.add(day)
         db.flush()
-    day.status = payload.status
-    write_audit(
-        db,
-        user.id,
-        f"{payload.status}_day",
-        None,
-        None,
-        {"date": str(day_date), "status": payload.status},
-    )
-    db.commit()
-    db.refresh(day)
-    return day_response(day)
+    if payload.status in {"closed", "completed"}:
+        return complete_report_record(db, user, day)
+    if payload.status == "reviewed":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Seul un coach autorisé peut valider une relecture",
+        )
+    if created:
+        db.commit()
+        db.refresh(day)
+        return day_response(day)
+    return reopen_report_record(db, user, day)
 
 
 @app.post(
@@ -449,9 +444,10 @@ def update_entry(
     entry_id: str, payload: EntryUpdate, db: DbSession, user: CurrentUser
 ) -> EntryResponse:
     entry = get_owned_entry(db, user.id, entry_id)
-    if entry.day.status == "closed":
+    if day_is_locked(entry.day):
         raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT, detail="Cette journée est clôturée"
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Ce rapport doit être rouvert avant modification",
         )
     before = entry_snapshot(entry)
     for key, value in payload.model_dump(exclude_unset=True).items():
@@ -466,9 +462,10 @@ def update_entry(
 @app.delete("/v1/entries/{entry_id}", status_code=status.HTTP_204_NO_CONTENT)
 def delete_entry(entry_id: str, db: DbSession, user: CurrentUser) -> Response:
     entry = get_owned_entry(db, user.id, entry_id)
-    if entry.day.status == "closed":
+    if day_is_locked(entry.day):
         raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT, detail="Cette journée est clôturée"
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Ce rapport doit être rouvert avant modification",
         )
     before = entry_snapshot(entry)
     write_audit(db, user.id, "delete", entry, before, None)

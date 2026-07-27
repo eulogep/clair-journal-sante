@@ -47,7 +47,14 @@ class User(Base):
         DateTime(timezone=True), default=utcnow, onupdate=utcnow
     )
     days: Mapped[list["Day"]] = relationship(
-        back_populates="user", cascade="all, delete-orphan"
+        back_populates="user",
+        cascade="all, delete-orphan",
+        foreign_keys="Day.user_id",
+    )
+    reviewed_days: Mapped[list["Day"]] = relationship(
+        back_populates="reviewer",
+        foreign_keys="Day.reviewed_by_id",
+        passive_deletes=True,
     )
     favorite_foods: Mapped[list["FavoriteFood"]] = relationship(
         back_populates="user", cascade="all, delete-orphan"
@@ -78,6 +85,9 @@ class User(Base):
         back_populates="student",
         cascade="all, delete-orphan",
         foreign_keys="CoachStudentRelationship.student_id",
+    )
+    notifications: Mapped[list["Notification"]] = relationship(
+        back_populates="recipient", cascade="all, delete-orphan"
     )
 
 
@@ -258,7 +268,13 @@ class CoachStudentPermission(Base):
 
 class Day(Base):
     __tablename__ = "days"
-    __table_args__ = (UniqueConstraint("user_id", "date", name="uq_days_user_date"),)
+    __table_args__ = (
+        UniqueConstraint("user_id", "date", name="uq_days_user_date"),
+        CheckConstraint(
+            "status IN ('draft', 'completed', 'reviewed', 'reopened')",
+            name="ck_days_report_status",
+        ),
+    )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uuid4)
     user_id: Mapped[str] = mapped_column(
@@ -266,14 +282,31 @@ class Day(Base):
     )
     date: Mapped[date] = mapped_column(Date, index=True)
     timezone: Mapped[str] = mapped_column(String(64), default="Europe/Paris")
-    status: Mapped[str] = mapped_column(String(16), default="open")
+    status: Mapped[str] = mapped_column(String(16), default="draft")
+    completed_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    reviewed_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    reviewed_by_id: Mapped[str | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    reopened_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utcnow
     )
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utcnow, onupdate=utcnow
     )
-    user: Mapped[User] = relationship(back_populates="days")
+    user: Mapped[User] = relationship(
+        back_populates="days", foreign_keys=[user_id]
+    )
+    reviewer: Mapped[User | None] = relationship(
+        back_populates="reviewed_days", foreign_keys=[reviewed_by_id]
+    )
     entries: Mapped[list["Entry"]] = relationship(
         back_populates="day", cascade="all, delete-orphan", order_by="Entry.created_at"
     )
@@ -318,6 +351,51 @@ class AuditEvent(Base):
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utcnow
     )
+
+
+class Notification(Base):
+    __tablename__ = "notifications"
+    __table_args__ = (
+        UniqueConstraint(
+            "recipient_id",
+            "type",
+            "related_entity_type",
+            "related_entity_id",
+            name="uq_notification_recipient_entity_type",
+        ),
+        CheckConstraint(
+            "type IN ("
+            "'coach_invitation_received',"
+            "'coach_invitation_accepted',"
+            "'coach_invitation_declined',"
+            "'student_report_completed',"
+            "'coach_report_reviewed',"
+            "'coach_comment_added',"
+            "'goal_assigned',"
+            "'task_completed',"
+            "'progress_photo_uploaded',"
+            "'onedrive_connection_lost'"
+            ")",
+            name="ck_notifications_type",
+        ),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uuid4)
+    recipient_id: Mapped[str] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), index=True
+    )
+    type: Mapped[str] = mapped_column(String(64), index=True)
+    title: Mapped[str] = mapped_column(String(200))
+    body: Mapped[str] = mapped_column(String(500))
+    related_entity_type: Mapped[str] = mapped_column(String(50))
+    related_entity_id: Mapped[str] = mapped_column(String(36), index=True)
+    read_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, index=True
+    )
+    recipient: Mapped[User] = relationship(back_populates="notifications")
 
 
 class IdempotencyRecord(Base):

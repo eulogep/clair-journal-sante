@@ -26,6 +26,9 @@ Le navigateur constitue l’unique frontière. Il n’existe ni compte ni sépar
 - Relation coach–élève unique et obligatoirement `accepted` avant toute lecture
 - Douze permissions persistantes modifiables uniquement par l’élève
 - Filtrage de chaque entrée avant une réponse destinée au coach
+- Relecture d’un rapport uniquement avec une relation acceptée, le bon élève et au moins une permission `can_view_*`
+- Rapport brouillon ou rouvert impossible à marquer comme relu
+- Notifications filtrées par leur `recipient_id`, avec réponse `404` pour tout autre compte
 - Filtre `user_id` sur chaque lecture et écriture métier
 - Réponse `404` pour un objet appartenant à un autre utilisateur
 - Suppression en cascade du compte

@@ -2,7 +2,7 @@
 
 Backend FastAPI du journal santé privé.
 
-Version 1.5.0 — Developed by Euloge Junior MABIALA.
+Version 1.6.0 — Developed by Euloge Junior MABIALA.
 
 ## Développement rapide avec SQLite
 
@@ -45,6 +45,17 @@ permissions lors de l’acceptation.
 
 Les invitations peuvent être copiées depuis l’interface. Aucun e-mail n’est
 envoyé automatiquement tant qu’un fournisseur de messagerie n’est pas configuré.
+
+## Rapports et notifications
+
+Un élève complète son rapport avec `POST /v1/reports/{date}/complete` et peut le
+rouvrir explicitement avec `POST /v1/reports/{date}/reopen`. La complétion est
+idempotente. Un coach ne peut marquer le rapport comme relu que si la relation
+est acceptée et qu’au moins une permission de lecture reste active.
+
+Les notifications sont créées côté serveur, ne contiennent aucune donnée de
+santé et sont accessibles uniquement à leur destinataire via
+`GET /v1/notifications`.
 
 ## PostgreSQL avec Docker
 

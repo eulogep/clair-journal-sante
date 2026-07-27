@@ -1,5 +1,15 @@
 # Journal des modifications
 
+## 1.6.0 — 2026-07-27
+
+- Cycle de vie des rapports : `draft`, `completed`, `reviewed` et `reopened`
+- Complétion et réouverture explicites, transactionnelles et idempotentes
+- Relecture coach limitée à une relation acceptée avec permission de lecture
+- Horodatages de complétion, relecture et réouverture, avec identité du relecteur
+- Notifications internes minimales sans contenu de santé et marquage comme lu
+- Interface de notifications et consultation sécurisée d’un rapport côté coach
+- Migration `0008` avec conversion réversible des anciens statuts `open` et `closed`
+
 ## 1.5.0 — 2026-07-27
 
 - Invitations coach avec jeton aléatoire affiché une fois et conservé sous forme hachée

@@ -29,7 +29,7 @@ const staleRemoteEntry = {
   syncState: "synced"
 };
 memory.set("clair-health-journal-v2", JSON.stringify({
-  days: { "2026-07-26": { date: "2026-07-26", status: "open", entries: [entry, staleRemoteEntry] } }
+  days: { "2026-07-26": { date: "2026-07-26", status: "draft", entries: [entry, staleRemoteEntry] } }
 }));
 
 const context = {
@@ -52,6 +52,8 @@ const context = {
     email: () => "alice@example.com",
     async deleteEntry(id) { calls.push(["delete", id]); },
     async setDayStatus(date, status) { calls.push(["status", date, status]); },
+    async reopenReport(date) { calls.push(["reopen", date]); },
+    async completeReport(date) { calls.push(["complete", date]); },
     async createEntry(localEntry, date, key) {
       calls.push(["create", localEntry.id, date, key]);
       return { id: "remote-entry-1" };
@@ -59,7 +61,7 @@ const context = {
     async updateEntry(id) { calls.push(["update", id]); },
     async listDays() {
       return [{
-        date: "2026-07-26", timezone: "Europe/Paris", status: "open",
+        date: "2026-07-26", timezone: "Europe/Paris", status: "draft",
         created_at: "2026-07-26T09:00:00Z", updated_at: "2026-07-26T12:00:00Z",
         entries: [{
           id: "remote-entry-1", category: "food", title: "Riz synchronisé", source: "200 g de riz",
@@ -82,4 +84,5 @@ assert.equal(stored.days["2026-07-26"].entries[0].title, "Riz synchronisé");
 assert.equal(stored.days["2026-07-26"].entries.some(item => item.remoteId === "remote-deleted"), false);
 assert.equal(memory.get("clair-sync-enabled-v1"), "yes");
 assert.equal(calls.some(call => call[0] === "create"), true);
+assert.equal(calls.some(call => call[0] === "reopen"), true);
 console.log("Sync smoke tests passed.");

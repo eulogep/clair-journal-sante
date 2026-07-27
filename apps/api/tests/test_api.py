@@ -24,6 +24,7 @@ from app.models import (
     AuditEvent,
     CoachInvitation,
     CoachStudentRelationship,
+    Notification,
     ProductCache,
     ShareLink,
 )
@@ -152,7 +153,9 @@ def test_openapi_schema_contains_public_routes():
     assert "/v1/me" in schema["paths"]
     assert "/v1/coach/invitations" in schema["paths"]
     assert "/v1/invitations/accept" in schema["paths"]
-    assert schema["info"]["version"] == "1.5.0"
+    assert "/v1/reports/{day_date}/complete" in schema["paths"]
+    assert "/v1/notifications" in schema["paths"]
+    assert schema["info"]["version"] == "1.6.0"
     assert schema["info"]["contact"]["name"] == "Euloge Junior MABIALA"
 
 
@@ -547,6 +550,248 @@ def test_relationship_permissions_isolation_replay_and_revocation(
     assert coach_revoked.json()["status"] == "revoked"
 
 
+def test_report_completion_notifications_review_and_reopen_are_idempotent(
+    client: TestClient,
+):
+    coach_token = register(client, "report-coach@example.com")
+    unrelated_coach_token = register(client, "report-unrelated@example.com")
+    student_token = register(client, "report-student@example.com")
+    with SessionLocal() as db:
+        assign_role(db, "report-coach@example.com", "coach")
+        assign_role(db, "report-unrelated@example.com", "coach")
+
+    invitation = client.post(
+        "/v1/coach/invitations",
+        headers=headers(coach_token),
+        json={"invited_email": "report-student@example.com"},
+    ).json()
+    student_notifications = client.get(
+        "/v1/notifications", headers=headers(student_token)
+    ).json()
+    assert [item["type"] for item in student_notifications] == [
+        "coach_invitation_received"
+    ]
+    accepted = client.post(
+        "/v1/invitations/accept",
+        headers=headers(student_token),
+        json={
+            "token": invitation["token"],
+            "permissions": {"can_view_nutrition": True},
+        },
+    )
+    assert accepted.status_code == 200
+    student_id = accepted.json()["student_id"]
+
+    created = client.post(
+        "/v1/entries",
+        headers=headers(student_token, "report-complete-food-01"),
+        json={
+            **food_payload(),
+            "source": "Information de santé qui ne doit pas être notifiée",
+        },
+    )
+    assert created.status_code == 201
+    first = client.post(
+        "/v1/reports/2026-07-26/complete",
+        headers=headers(student_token),
+    )
+    second = client.post(
+        "/v1/reports/2026-07-26/complete",
+        headers=headers(student_token),
+    )
+    assert first.status_code == second.status_code == 200
+    assert first.json()["status"] == "completed"
+    assert first.json()["completed_at"] == second.json()["completed_at"]
+
+    coach_notifications = client.get(
+        "/v1/notifications", headers=headers(coach_token)
+    ).json()
+    completed_notifications = [
+        item
+        for item in coach_notifications
+        if item["type"] == "student_report_completed"
+    ]
+    assert len(completed_notifications) == 1
+    assert "Information de santé" not in json.dumps(
+        completed_notifications, ensure_ascii=False
+    )
+    assert (
+        client.get(
+            "/v1/notifications", headers=headers(unrelated_coach_token)
+        ).json()
+        == []
+    )
+    notification_id = completed_notifications[0]["id"]
+    assert (
+        client.post(
+            f"/v1/notifications/{notification_id}/read",
+            headers=headers(unrelated_coach_token),
+        ).status_code
+        == 404
+    )
+    marked = client.post(
+        f"/v1/notifications/{notification_id}/read",
+        headers=headers(coach_token),
+    )
+    assert marked.status_code == 200
+    assert marked.json()["read_at"] is not None
+
+    reviewed = client.post(
+        f"/v1/coach/students/{student_id}/reports/2026-07-26/review",
+        headers=headers(coach_token),
+    )
+    reviewed_again = client.post(
+        f"/v1/coach/students/{student_id}/reports/2026-07-26/review",
+        headers=headers(coach_token),
+    )
+    assert reviewed.status_code == reviewed_again.status_code == 200
+    assert reviewed.json()["status"] == "reviewed"
+    assert reviewed.json()["reviewed_at"] == reviewed_again.json()["reviewed_at"]
+    assert reviewed.json()["reviewed_by"] is not None
+    assert (
+        client.post(
+            f"/v1/coach/students/{student_id}/reports/2026-07-26/review",
+            headers=headers(unrelated_coach_token),
+        ).status_code
+        == 404
+    )
+    assert (
+        client.post(
+            f"/v1/coach/students/{student_id}/reports/2026-07-26/review",
+            headers=headers(student_token),
+        ).status_code
+        == 403
+    )
+    reviewed_notifications = [
+        item
+        for item in client.get(
+            "/v1/notifications", headers=headers(student_token)
+        ).json()
+        if item["type"] == "coach_report_reviewed"
+    ]
+    assert len(reviewed_notifications) == 1
+
+    reopened = client.post(
+        "/v1/reports/2026-07-26/reopen",
+        headers=headers(student_token),
+    )
+    reopened_again = client.post(
+        "/v1/reports/2026-07-26/reopen",
+        headers=headers(student_token),
+    )
+    assert reopened.status_code == reopened_again.status_code == 200
+    assert reopened.json()["status"] == "reopened"
+    assert reopened.json()["reviewed_at"] is None
+    assert reopened.json()["reviewed_by"] is None
+    assert reopened.json()["reopened_at"] == reopened_again.json()["reopened_at"]
+    assert (
+        client.post(
+            f"/v1/coach/students/{student_id}/reports/2026-07-26/review",
+            headers=headers(coach_token),
+        ).status_code
+        == 409
+    )
+    assert (
+        client.post(
+            "/v1/entries",
+            headers=headers(student_token, "report-reopened-food-02"),
+            json={**food_payload(), "title": "Deuxième repas"},
+        ).status_code
+        == 201
+    )
+    recompleted = client.post(
+        "/v1/reports/2026-07-26/complete",
+        headers=headers(student_token),
+    )
+    assert recompleted.status_code == 200
+    assert recompleted.json()["status"] == "completed"
+    refreshed_notifications = [
+        item
+        for item in client.get(
+            "/v1/notifications", headers=headers(coach_token)
+        ).json()
+        if item["type"] == "student_report_completed"
+    ]
+    assert len(refreshed_notifications) == 1
+    assert refreshed_notifications[0]["read_at"] is None
+    with SessionLocal() as db:
+        assert (
+            len(
+                db.scalars(
+                    select(Notification).where(
+                        Notification.type == "student_report_completed"
+                    )
+                ).all()
+            )
+            == 1
+        )
+
+
+def test_report_review_requires_permission_completion_and_active_relationship(
+    client: TestClient,
+):
+    coach_token = register(client, "guard-coach@example.com")
+    student_token = register(client, "guard-student@example.com")
+    with SessionLocal() as db:
+        assign_role(db, "guard-coach@example.com", "coach")
+
+    invitation = client.post(
+        "/v1/coach/invitations",
+        headers=headers(coach_token),
+        json={"invited_email": "guard-student@example.com"},
+    ).json()
+    relationship = client.post(
+        "/v1/invitations/accept",
+        headers=headers(student_token),
+        json={
+            "token": invitation["token"],
+            "permissions": {"can_view_progress_photos": True},
+        },
+    ).json()
+    student_id = relationship["student_id"]
+    assert (
+        client.post(
+            "/v1/entries",
+            headers=headers(student_token, "report-guard-food-001"),
+            json=food_payload(),
+        ).status_code
+        == 201
+    )
+    review_url = (
+        f"/v1/coach/students/{student_id}/reports/2026-07-26/review"
+    )
+    assert (
+        client.post(review_url, headers=headers(coach_token)).status_code == 404
+    )
+
+    permissions = relationship["permissions"]
+    permissions["can_view_nutrition"] = True
+    assert (
+        client.put(
+            f"/v1/student/relationships/{relationship['id']}/permissions",
+            headers=headers(student_token),
+            json=permissions,
+        ).status_code
+        == 200
+    )
+    assert (
+        client.post(review_url, headers=headers(coach_token)).status_code == 409
+    )
+    assert (
+        client.post(
+            "/v1/reports/2026-07-26/complete",
+            headers=headers(student_token),
+        ).status_code
+        == 200
+    )
+    revoked = client.post(
+        f"/v1/student/relationships/{relationship['id']}/revoke",
+        headers=headers(student_token),
+    )
+    assert revoked.status_code == 200
+    assert client.post(review_url, headers=headers(coach_token)).status_code == 404
+
+
 def test_entry_idempotency_and_totals(client: TestClient):
     token = register(client, "alice@example.com")
     first = client.post(
@@ -648,7 +893,7 @@ def test_closed_day_blocks_writes_until_reopened(client: TestClient):
     reopened = client.put(
         "/v1/days/2026-07-26/status", json={"status": "open"}, headers=headers(token)
     )
-    assert reopened.json()["status"] == "open"
+    assert reopened.json()["status"] == "reopened"
 
 
 def test_delete_account_removes_access(client: TestClient):

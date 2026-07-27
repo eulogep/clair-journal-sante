@@ -118,6 +118,19 @@
     async getAuthorizedStudentDay(studentId, date) {
       return request(`/v1/coach/students/${encodeURIComponent(studentId)}/days/${date}`);
     },
+    async reviewStudentReport(studentId, date) {
+      return request(`/v1/coach/students/${encodeURIComponent(studentId)}/reports/${date}/review`, {
+        method: "POST"
+      });
+    },
+    async listNotifications(limit = 50) {
+      return request(`/v1/notifications?limit=${limit}`);
+    },
+    async markNotificationRead(notificationId) {
+      return request(`/v1/notifications/${encodeURIComponent(notificationId)}/read`, {
+        method: "POST"
+      });
+    },
     logout() {
       sessionStorage.removeItem(TOKEN_KEY);
       sessionStorage.removeItem(EMAIL_KEY);
@@ -126,6 +139,12 @@
     async getDay(date) { return request(`/v1/days/${date}`); },
     async setDayStatus(date, status) {
       return request(`/v1/days/${date}/status`, { method: "PUT", body: JSON.stringify({ status }) });
+    },
+    async completeReport(date) {
+      return request(`/v1/reports/${date}/complete`, { method: "POST" });
+    },
+    async reopenReport(date) {
+      return request(`/v1/reports/${date}/reopen`, { method: "POST" });
     },
     async extractJournal(text, date, timezone = "Europe/Paris") {
       return request("/v1/agent/extract", {

@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Clair Health Journal API
-  version: 1.5.0
+  version: 1.6.0
   description: API privée du journal Clair. Le schéma exécutable complet est servi sur /openapi.json.
   contact:
     name: Euloge Junior MABIALA
@@ -138,6 +138,15 @@ paths:
       responses:
         "200": { description: Entrées et totaux limités aux catégories autorisées }
         "404": { description: Élève, relation ou journée indisponible }
+  /v1/coach/students/{student_id}/reports/{day_date}/review:
+    post:
+      security: [{ bearerAuth: [] }]
+      summary: Marquer comme relu un rapport complété et autorisé
+      responses:
+        "200": { description: Rapport relu ou réponse idempotente }
+        "403": { description: Rôle coach requis }
+        "404": { description: Élève, relation, permission ou rapport indisponible }
+        "409": { description: Le rapport est encore modifiable }
   /v1/agent/extract:
     post:
       security: [{ bearerAuth: [] }]
@@ -197,11 +206,45 @@ paths:
   /v1/days/{day_date}/status:
     put:
       security: [{ bearerAuth: [] }]
-      summary: Clôturer ou rouvrir une journée
+      summary: Compatibilité avec les anciens clients de statut
       parameters:
         - $ref: "#/components/parameters/DayDate"
       responses:
         "200": { description: Journée mise à jour }
+        "403": { description: Le client ne peut pas attribuer le statut relu }
+  /v1/reports/{day_date}/complete:
+    post:
+      security: [{ bearerAuth: [] }]
+      summary: Compléter un rapport élève de manière idempotente
+      parameters:
+        - $ref: "#/components/parameters/DayDate"
+      responses:
+        "200": { description: Rapport complété et coachs liés notifiés }
+        "403": { description: Rôle élève requis }
+        "404": { description: Rapport indisponible }
+  /v1/reports/{day_date}/reopen:
+    post:
+      security: [{ bearerAuth: [] }]
+      summary: Rouvrir explicitement son rapport
+      parameters:
+        - $ref: "#/components/parameters/DayDate"
+      responses:
+        "200": { description: Rapport rouvert et ancienne relecture invalidée }
+        "403": { description: Rôle élève requis }
+        "404": { description: Rapport indisponible }
+  /v1/notifications:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: Lister les notifications du destinataire courant
+      responses:
+        "200": { description: Notifications internes sans contenu de santé }
+  /v1/notifications/{notification_id}/read:
+    post:
+      security: [{ bearerAuth: [] }]
+      summary: Marquer comme lue une notification du destinataire courant
+      responses:
+        "200": { description: Notification lue ou réponse idempotente }
+        "404": { description: Notification absente ou appartenant à un autre compte }
   /v1/entries:
     post:
       security: [{ bearerAuth: [] }]

@@ -68,6 +68,22 @@ const context = {
       updated_at: "2026-07-27T11:00:00Z"
     });
     if (url.endsWith("/v1/student/relationships")) return response(200, []);
+    if (url.endsWith("/v1/notifications?limit=50")) return response(200, []);
+    if (url.endsWith("/v1/notifications/notification-1/read")) return response(200, {
+      id: "notification-1", type: "student_report_completed", title: "Rapport complété",
+      body: "Un élève lié a terminé un rapport journalier.", related_entity_type: "day",
+      related_entity_id: "day-1", read_at: "2026-07-27T12:00:00Z",
+      created_at: "2026-07-27T11:00:00Z"
+    });
+    if (url.endsWith("/v1/reports/2026-07-26/complete")) return response(200, {
+      date: "2026-07-26", status: "completed"
+    });
+    if (url.endsWith("/v1/reports/2026-07-26/reopen")) return response(200, {
+      date: "2026-07-26", status: "reopened"
+    });
+    if (url.endsWith("/v1/coach/students/user-1/reports/2026-07-26/review")) {
+      return response(200, { date: "2026-07-26", status: "reviewed" });
+    }
     if (url.endsWith("/v1/agent/extract")) return response(200, {
       entries: [{
         date: "2026-07-26", timezone: "Europe/Paris", category: "sleep",
@@ -181,6 +197,11 @@ const acceptedRelationship = await api.acceptCoachInvitation(
 );
 assert.equal(acceptedRelationship.permissions.can_view_nutrition, true);
 assert.deepEqual(await api.listStudentRelationships(), []);
+assert.deepEqual(await api.listNotifications(), []);
+assert.equal((await api.markNotificationRead("notification-1")).read_at, "2026-07-27T12:00:00Z");
+assert.equal((await api.completeReport("2026-07-26")).status, "completed");
+assert.equal((await api.reopenReport("2026-07-26")).status, "reopened");
+assert.equal((await api.reviewStudentReport("user-1", "2026-07-26")).status, "reviewed");
 
 const extraction = await api.extractJournal("J’ai dormi 8 h", "2026-07-26");
 assert.equal(extraction.provider, "openai");

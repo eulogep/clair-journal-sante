@@ -9,7 +9,7 @@ const foods=[
 ];
 const info={food:["Alimentation","◒"],activity:["Activité","↗"],sleep:["Sommeil","☾"],weight:["Mesure","◇"],wellbeing:["Bien-être","✦"],hydration:["Hydratation","≈"],digestion:["Digestion privée","◌"],symptom:["Symptôme privé","!"],note:["Note","·"]};
 const coachPermissionLabels={can_view_nutrition:"Nutrition et repas",can_view_activity:"Activité",can_view_hydration:"Hydratation",can_view_sleep:"Sommeil",can_view_weight:"Poids",can_view_wellbeing:"Bien-être",can_view_digestion:"Digestion",can_view_symptoms:"Symptômes déclarés",can_view_notes:"Notes",can_view_progress_photos:"Photos de progression",can_comment:"Commentaires",can_assign_goals:"Objectifs"};
-let deferredPrompt,editingId=null,syncInFlight=false,syncTimer=null,lastSyncMessage="",lastSyncError=false,selectedProduct=null,barcodeScanner=null,favoriteProducts=[],savedRecipes=[],recipeIngredients=[],selectedRecipe=null,addInFlight=false,sharedLinks=[],accountContext=null,invitationLoading=false,activeInvitationToken=INVITATION_TOKEN;
+let deferredPrompt,editingId=null,syncInFlight=false,syncTimer=null,lastSyncMessage="",lastSyncError=false,selectedProduct=null,barcodeScanner=null,favoriteProducts=[],savedRecipes=[],recipeIngredients=[],selectedRecipe=null,addInFlight=false,sharedLinks=[],accountContext=null,invitationLoading=false,activeInvitationToken=INVITATION_TOKEN,selectedCoachReport=null;
 const today=()=>{let d=new Date();return new Date(d-d.getTimezoneOffset()*6e4).toISOString().slice(0,10)};
 function shiftDate(dayKey,delta){const d=new Date(`${dayKey}T12:00:00`);d.setDate(d.getDate()+delta);return d.toISOString().slice(0,10)}
 function resolveDate(text,baseDate){
@@ -26,7 +26,9 @@ function resolveDate(text,baseDate){
   }
   return baseDate;
 }
-const get=()=>{try{return JSON.parse(localStorage.getItem(KEY))||{days:{}}}catch{return{days:{}}}};
+const normalizeReportStatus=status=>({open:"draft",closed:"completed"}[status]||status||"draft");
+const reportLocked=day=>["completed","reviewed"].includes(normalizeReportStatus(day?.status));
+const get=()=>{try{const store=JSON.parse(localStorage.getItem(KEY))||{days:{}};for(const day of Object.values(store.days||{}))day.status=normalizeReportStatus(day.status);return store}catch{return{days:{}}}};
 const save=v=>localStorage.setItem(KEY,JSON.stringify(v)),id=()=>crypto.randomUUID?.()||`${Date.now()}-${Math.random()}`,round=(v,n=1)=>Math.round(v*10**n)/10**n;
 const make=(category,title,source,values)=>({id:id(),category,title,source,values,createdAt:new Date().toISOString(),estimated:category==="food",syncState:"new"});
 function toast(message){$("toast").textContent=message;$("toast").classList.add("show");setTimeout(()=>$("toast").classList.remove("show"),2200)}
@@ -44,14 +46,15 @@ function updateAccountUi(){
   const roleLabels={student:"Élève",coach:"Coach",admin:"Administrateur"},role=accountContext?.role;
   $("accountRole").textContent=role?`Rôle attribué par le serveur : ${roleLabels[role]||role}`:"";$("accountRole").classList.toggle("hidden",!role);
   const managesConnections=connected&&(role==="student"||role==="coach");$("connectionPanel").classList.toggle("hidden",!managesConnections);$("coachConnectionFields").classList.toggle("hidden",role!=="coach");$("studentConnectionFields").classList.toggle("hidden",role!=="student");
+  $("notificationPanel").classList.toggle("hidden",!connected);
   $("syncDescription").textContent=enabled?"Les modifications locales sont répliquées vers le compte. En cas de panne, elles restent sur cet appareil et seront reprises.":"La connexion seule n’envoie aucune donnée. La migration vers le serveur demande une action séparée.";
   $("syncStatus").textContent=lastSyncMessage||(enabled?"Synchronisation activée":"Stockage local uniquement");$("syncIndicator").className=lastSyncError?"error":(enabled?"active":"");
   $("storageMode").innerHTML=enabled?"<span></span> Local + compte synchronisé":"<span></span> Privé sur cet appareil";
-  if(!connected){accountContext=null;sharedLinks=[];$("connectionPanel").classList.add("hidden");const shareRoot=$("shareLinksList");if(shareRoot)shareRoot.textContent="Connecte-toi pour gérer les liens."}
+  if(!connected){accountContext=null;sharedLinks=[];$("connectionPanel").classList.add("hidden");const shareRoot=$("shareLinksList");if(shareRoot)shareRoot.textContent="Connecte-toi pour gérer les liens.";const notificationRoot=$("notificationsList");if(notificationRoot)notificationRoot.textContent="Connecte-toi pour voir les notifications."}
 }
 async function loadAccountContext(){
   if(!ClairApi.isAuthenticated()){accountContext=null;updateAccountUi();return null}
-  try{accountContext=await ClairApi.me();updateAccountUi();loadConnections();if(INVITATION_TOKEN)handleInvitationLink();return accountContext}
+  try{accountContext=await ClairApi.me();updateAccountUi();loadConnections();loadNotifications();if(INVITATION_TOKEN)handleInvitationLink();return accountContext}
   catch(error){accountContext=null;if(error.status===401)ClairApi.logout();updateAccountUi();return null}
 }
 const listFromInput=id=>$(id).value.split(",").map(item=>item.trim()).filter(Boolean);
@@ -91,6 +94,46 @@ function permissionSummary(permissions){
   return active.length?active.join(" · "):"Aucune donnée autorisée";
 }
 function emptyRoot(root,message){root.innerHTML="";root.textContent=message}
+const notificationTypeLabels={
+  coach_invitation_received:"Invitation reçue",
+  coach_invitation_accepted:"Invitation acceptée",
+  coach_invitation_declined:"Invitation refusée",
+  student_report_completed:"Rapport complété",
+  coach_report_reviewed:"Rapport relu",
+  coach_comment_added:"Commentaire ajouté",
+  goal_assigned:"Objectif attribué",
+  task_completed:"Tâche terminée",
+  progress_photo_uploaded:"Photo ajoutée",
+  onedrive_connection_lost:"Connexion OneDrive interrompue"
+};
+function renderNotifications(notifications){
+  const root=$("notificationsList");root.innerHTML="";
+  if(!notifications.length){root.textContent="Aucune notification.";return}
+  for(const notification of notifications){
+    const card=document.createElement("article"),head=document.createElement("div"),copy=document.createElement("div"),title=document.createElement("h4"),dateLabel=document.createElement("small"),body=document.createElement("p");
+    card.className="relationship-card";head.className="relationship-card-head";title.textContent=notificationTypeLabels[notification.type]||notification.title;dateLabel.textContent=new Date(notification.created_at).toLocaleString("fr-FR");body.textContent=notification.body;copy.append(title,dateLabel);head.append(copy);card.append(head,body);
+    if(!notification.read_at){const button=document.createElement("button");button.className="button outline";button.textContent="Marquer comme lu";button.onclick=async()=>{button.disabled=true;try{await ClairApi.markNotificationRead(notification.id);await loadNotifications()}catch(error){toast(error.message)}};card.appendChild(button)}
+    root.appendChild(card);
+  }
+}
+async function loadNotifications(){
+  if(!ClairApi.isAuthenticated())return;
+  emptyRoot($("notificationsList"),"Chargement…");
+  try{renderNotifications(await ClairApi.listNotifications())}catch(error){emptyRoot($("notificationsList"),error.message)}
+}
+function renderCoachReport(report){
+  const labels={draft:"Brouillon",completed:"Complété",reviewed:"Relu",reopened:"Rouvert"},lines=[`Statut : ${labels[report.status]||report.status}`,`Date : ${new Date(`${selectedCoachReport.date}T12:00:00`).toLocaleDateString("fr-FR")}`,"",`Calories estimées : ${Math.round(report.totals?.calories_estimated||0)} kcal`,`Protéines : ${round(report.totals?.protein_g||0)} g`,"",...(report.entries||[]).map(entry=>`• ${entry.title}`)];
+  $("coachReportTitle").textContent=selectedCoachReport.studentName;$("coachReportContent").textContent=lines.join("\n");$("reviewCoachReportBtn").disabled=report.status!=="completed";$("reviewCoachReportBtn").textContent=report.status==="reviewed"?"Déjà relu":"Marquer comme relu";
+}
+async function openCoachReport(relationship,dayDate){
+  selectedCoachReport={studentId:relationship.student_id,studentName:relationship.student_name,date:dayDate,report:null};$("coachReportError").textContent="";$("coachReportContent").textContent="Chargement…";$("reviewCoachReportBtn").disabled=true;$("coachReportDialog").showModal();
+  try{selectedCoachReport.report=await ClairApi.getAuthorizedStudentDay(relationship.student_id,dayDate);renderCoachReport(selectedCoachReport.report)}catch(error){$("coachReportError").textContent=error.message;$("coachReportContent").textContent="Rapport indisponible."}
+}
+async function reviewCoachReport(){
+  if(!selectedCoachReport)return;
+  $("reviewCoachReportBtn").disabled=true;$("coachReportError").textContent="";
+  try{selectedCoachReport.report=await ClairApi.reviewStudentReport(selectedCoachReport.studentId,selectedCoachReport.date);renderCoachReport(selectedCoachReport.report);toast("Rapport marqué comme relu")}catch(error){$("coachReportError").textContent=error.message}
+}
 function relationshipCard(relationship,owner){
   const card=document.createElement("article"),head=document.createElement("div"),copy=document.createElement("div"),title=document.createElement("h4"),status=document.createElement("small"),summary=document.createElement("p");
   card.className="relationship-card";head.className="relationship-card-head";title.textContent=owner==="coach"?relationship.student_name:relationship.coach_name;status.textContent=relationshipStatusLabel(relationship.status);summary.textContent=permissionSummary(relationship.permissions);copy.append(title,status);head.append(copy);card.append(head,summary);
@@ -101,7 +144,7 @@ function relationshipCard(relationship,owner){
     }
     const actions=document.createElement("div"),saveButton=document.createElement("button"),revokeButton=document.createElement("button");actions.className="dialog-actions";saveButton.className="button primary";saveButton.textContent="Enregistrer les permissions";saveButton.onclick=async()=>{saveButton.disabled=true;try{const permissions={};editor.querySelectorAll("[data-permission-key]").forEach(input=>permissions[input.dataset.permissionKey]=input.checked);await ClairApi.updateCoachPermissions(relationship.id,permissions);toast("Permissions mises à jour");await loadConnections()}catch(error){toast(error.message)}finally{saveButton.disabled=false}};revokeButton.className="button danger";revokeButton.textContent="Révoquer";revokeButton.onclick=()=>revokeConnection(relationship,"student");actions.append(revokeButton,saveButton);card.append(editor,actions);
   }else if(owner==="coach"&&relationship.status==="accepted"){
-    const revokeButton=document.createElement("button");revokeButton.className="button danger";revokeButton.textContent="Révoquer la relation";revokeButton.onclick=()=>revokeConnection(relationship,"coach");card.appendChild(revokeButton);
+    const actions=document.createElement("div"),dateInput=document.createElement("input"),viewButton=document.createElement("button"),revokeButton=document.createElement("button");actions.className="dialog-actions";dateInput.type="date";dateInput.value=today();dateInput.setAttribute("aria-label","Date du rapport");viewButton.className="button primary";viewButton.textContent="Consulter le rapport";viewButton.onclick=()=>openCoachReport(relationship,dateInput.value||today());revokeButton.className="button danger";revokeButton.textContent="Révoquer la relation";revokeButton.onclick=()=>revokeConnection(relationship,"coach");actions.append(dateInput,viewButton,revokeButton);card.appendChild(actions);
   }
   return card;
 }
@@ -167,6 +210,9 @@ async function declineInvitation(){
 function remoteEntry(entry){
   return{id:entry.id,remoteId:entry.id,category:entry.category,title:entry.title,source:entry.source,values:entry.values||{},estimated:entry.estimated,confidence:entry.confidence,createdAt:entry.created_at,updatedAt:entry.updated_at,syncState:"synced"};
 }
+async function reopenRemoteReport(dayDate){
+  try{return await ClairApi.reopenReport(dayDate)}catch(error){if(error.status!==404)throw error;return null}
+}
 async function syncAll({silent=false}={}){
   if(syncInFlight||!ClairApi.isAuthenticated())return;
   syncInFlight=true;lastSyncMessage="Synchronisation en cours…";lastSyncError=false;updateAccountUi();
@@ -176,11 +222,13 @@ async function syncAll({silent=false}={}){
     const remainingDeletes=[];
     for(const pending of store.pendingDeletes){
       const remoteId=typeof pending==="string"?pending:pending.remoteId;
-      try{if(pending.date)await ClairApi.setDayStatus(pending.date,"open");await ClairApi.deleteEntry(remoteId)}catch(error){if(error.status!==404)remainingDeletes.push(pending)}
+      try{if(pending.date)await reopenRemoteReport(pending.date);await ClairApi.deleteEntry(remoteId)}catch(error){if(error.status!==404)remainingDeletes.push(pending)}
     }
     store.pendingDeletes=remainingDeletes;
     for(const [dayDate,day] of Object.entries(store.days)){
-      if(day.entries?.length)await ClairApi.setDayStatus(dayDate,"open");
+      day.status=normalizeReportStatus(day.status);
+      const hasLocalChanges=(day.entries||[]).some(entry=>!entry.remoteId||entry.syncState==="dirty");
+      if(hasLocalChanges)await reopenRemoteReport(dayDate);
       for(const entry of day.entries||[]){
         if(!entry.remoteId){
           const created=await ClairApi.createEntry(entry,dayDate,`local-${entry.id}-${dayDate}`.slice(0,200));entry.remoteId=created.id;entry.syncState="synced";
@@ -188,7 +236,10 @@ async function syncAll({silent=false}={}){
           await ClairApi.updateEntry(entry.remoteId,entry);entry.syncState="synced";
         }
       }
-      await ClairApi.setDayStatus(dayDate,day.status==="closed"?"closed":"open");
+      if(day.status==="completed"){
+        if(!day.entries?.length)await ClairApi.setDayStatus(dayDate,"draft");
+        await ClairApi.completeReport(dayDate);
+      }else if(day.status==="reopened")await reopenRemoteReport(dayDate);
     }
     const remoteDays=await ClairApi.listDays(100);
     for(const remoteDay of remoteDays){
@@ -203,7 +254,7 @@ async function syncAll({silent=false}={}){
           const fresh=remoteEntry(entry),localId=local.id;Object.assign(local,fresh,{id:localId});
         }
       }
-      localDay.status=remoteDay.status;localDay.updatedAt=remoteDay.updated_at;
+      localDay.status=normalizeReportStatus(remoteDay.status);localDay.completedAt=remoteDay.completed_at;localDay.reviewedAt=remoteDay.reviewed_at;localDay.reviewedBy=remoteDay.reviewed_by;localDay.reopenedAt=remoteDay.reopened_at;localDay.updatedAt=remoteDay.updated_at;
     }
     store.syncAccountEmail=ClairApi.email();save(store);localStorage.setItem(SYNC_KEY,"yes");lastSyncMessage="À jour";lastSyncError=false;render();if(!silent)toast("Journal synchronisé");
   }catch(error){
@@ -236,7 +287,8 @@ function validateImport(payload){
       if(entry.values&&typeof entry.values!=="object")throw new Error("values");
       return{id:entry.id.slice(0,200),category:entry.category.slice(0,50),title:String(entry.title||"").slice(0,500),source:entry.source,values:structuredClone(entry.values||{}),createdAt:String(entry.createdAt||new Date().toISOString()),updatedAt:entry.updatedAt?String(entry.updatedAt):undefined,estimated:Boolean(entry.estimated)};
     });
-    days[dayKey]={date:dayKey,timezone:"Europe/Paris",status:day.status==="closed"?"closed":"open",entries,createdAt:day.createdAt?String(day.createdAt):undefined,updatedAt:day.updatedAt?String(day.updatedAt):undefined};
+    const reportStatus=normalizeReportStatus(day.status);
+    days[dayKey]={date:dayKey,timezone:"Europe/Paris",status:["draft","completed","reviewed","reopened"].includes(reportStatus)?reportStatus:"draft",entries,createdAt:day.createdAt?String(day.createdAt):undefined,updatedAt:day.updatedAt?String(day.updatedAt):undefined};
   }
   return{days,audit:[]};
 }
@@ -280,7 +332,7 @@ function command(text,store,dayKey){
     if(index<0)return{ok:false,message:"Je n’ai pas trouvé l’entrée à déplacer."};
     const [moved]=day.entries.splice(index,1),targetDate=yesterday(dayKey),before=structuredClone(moved);
     if(moved.remoteId){store.pendingDeletes||=[];store.pendingDeletes.push({remoteId:moved.remoteId,date:dayKey});delete moved.remoteId}moved.syncState="new";
-    store.days[targetDate]||={date:targetDate,status:"open",entries:[]};
+    store.days[targetDate]||={date:targetDate,status:"draft",entries:[]};
     moved.updatedAt=new Date().toISOString();store.days[targetDate].entries.push(moved);audit(store,"move",moved,{...before,date:dayKey});
     return{ok:true,message:`${moved.title} a été déplacé au ${new Date(`${targetDate}T12:00:00`).toLocaleDateString("fr-FR",{day:"numeric",month:"long"})}.`};
   }
@@ -343,10 +395,10 @@ function entryDetail(entry){
 }
 function render(){
   let store=get(),day=store.days[date()]||{entries:[]},t=totals(day);
-  const closed=day.status==="closed";
-  $("toggleDayStatus").textContent=closed?"Clôturée":"En cours";$("toggleDayStatus").classList.toggle("closed",closed);
+  const status=normalizeReportStatus(day.status),closed=reportLocked(day),statusLabels={draft:"En cours",completed:"Complété",reviewed:"Relu",reopened:"Rouvert"};
+  $("toggleDayStatus").textContent=statusLabels[status]||"En cours";$("toggleDayStatus").classList.toggle("closed",closed);
   $("summaryEyebrow").textContent=closed?"BILAN DE LA JOURNÉE":"BILAN PROVISOIRE";
-  $("naturalEntry").disabled=closed;$("analyzeBtn").disabled=closed;$("naturalEntry").placeholder=closed?"Cette journée est clôturée. Réouvre-la pour ajouter une information.":"Ex. J’ai mangé 3 œufs et 200 g de riz. J’ai dormi 7 h et fait 45 min de course…";
+  $("naturalEntry").disabled=closed;$("analyzeBtn").disabled=closed;$("naturalEntry").placeholder=closed?"Ce rapport est terminé. Rouvre-le pour ajouter une information.":"Ex. J’ai mangé 3 œufs et 200 g de riz. J’ai dormi 7 h et fait 45 min de course…";
   document.querySelectorAll("[data-prompt]").forEach(button=>button.disabled=closed);
   $("totalCalories").textContent=Math.round(t.k);$("totalProtein").textContent=`${round(t.p)} g`;$("totalCarbs").textContent=`${round(t.c)} g`;$("totalFat").textContent=`${round(t.f)} g`;$("entryCount").textContent=`${day.entries.length} entrée${day.entries.length>1?"s":""}`;
   let root=$("timeline");root.innerHTML="";if(!day.entries.length)root.innerHTML='<div class="empty-state">Rien pour le moment. Ajoute une phrase pour commencer la journée.</div>';
@@ -371,8 +423,8 @@ function saveEdit(){
   entry.updatedAt=new Date().toISOString();entry.syncState=entry.remoteId?"dirty":"new";audit(store,"update",entry,before);store.days[date()].updatedAt=entry.updatedAt;save(store);$("editDialog").close();editingId=null;render();maybeSync();toast("Correction enregistrée et totaux recalculés");
 }
 function toggleDay(){
-  const store=get();store.days[date()]||={date:date(),timezone:"Europe/Paris",status:"open",entries:[],createdAt:new Date().toISOString()};
-  const day=store.days[date()],closing=day.status!=="closed";day.status=closing?"closed":"open";day.updatedAt=new Date().toISOString();audit(store,closing?"close_day":"reopen_day",{id:`day:${date()}`,category:"day",...day});save(store);render();maybeSync();toast(closing?"Journée clôturée":"Journée rouverte");
+  const store=get();store.days[date()]||={date:date(),timezone:"Europe/Paris",status:"draft",entries:[],createdAt:new Date().toISOString()};
+  const day=store.days[date()],completing=!reportLocked(day);day.status=completing?"completed":"reopened";day.updatedAt=new Date().toISOString();audit(store,completing?"complete_report":"reopen_report",{id:`day:${date()}`,category:"day",...day});save(store);render();maybeSync();toast(completing?"Rapport complété":"Rapport rouvert");
 }
 async function add(){
   const text=$("naturalEntry").value.trim();if(!text)return;
@@ -380,8 +432,8 @@ async function add(){
   const s=get(),isNewDay=/^\s*nouveau jour\b/i.test(text);
   if(isNewDay){
     const previous=date(),target=previous===today()?shiftDate(previous,1):today(),remaining=text.replace(/^\s*nouveau jour\s*[:;,.-]?\s*/i,"").trim();
-    s.days[previous]||={date:previous,timezone:"Europe/Paris",status:"open",entries:[],createdAt:new Date().toISOString()};s.days[previous].status="closed";s.days[previous].updatedAt=new Date().toISOString();
-    s.days[target]||={date:target,timezone:"Europe/Paris",status:"open",entries:[],createdAt:new Date().toISOString()};s.days[target].status="open";save(s);$("entryDate").value=target;
+    s.days[previous]||={date:previous,timezone:"Europe/Paris",status:"draft",entries:[],createdAt:new Date().toISOString()};s.days[previous].status="completed";s.days[previous].updatedAt=new Date().toISOString();
+    s.days[target]||={date:target,timezone:"Europe/Paris",status:"draft",entries:[],createdAt:new Date().toISOString()};s.days[target].status="draft";save(s);$("entryDate").value=target;
     if(!remaining){$("naturalEntry").value="";render();toast(`Nouvelle fiche ouverte pour le ${new Date(`${target}T12:00:00`).toLocaleDateString("fr-FR",{day:"numeric",month:"long"})}`);return}
     $("naturalEntry").value=remaining;return add();
   }
@@ -415,7 +467,7 @@ async function add(){
   }
   const targetDate=resolveDate(text,date()),targetKey=requestKey(text,targetDate);
   if(targetKey!==key&&isDuplicate(s,targetKey)){$("parserNotice").textContent="Cette saisie vient déjà d’être enregistrée pour hier. Aucun doublon n’a été créé.";return}
-  s.days[targetDate]||={date:targetDate,status:"open",timezone:"Europe/Paris",entries:[],createdAt:new Date().toISOString()};s.days[targetDate].entries.push(...parsed.entries);parsed.entries.forEach(entry=>audit(s,"create",entry));s.days[targetDate].updatedAt=new Date().toISOString();rememberRequest(s,targetKey);save(s);$("naturalEntry").value="";
+  s.days[targetDate]||={date:targetDate,status:"draft",timezone:"Europe/Paris",entries:[],createdAt:new Date().toISOString()};s.days[targetDate].entries.push(...parsed.entries);parsed.entries.forEach(entry=>audit(s,"create",entry));s.days[targetDate].updatedAt=new Date().toISOString();rememberRequest(s,targetKey);save(s);$("naturalEntry").value="";
   const dateNote=targetDate!==date()?` Enregistré au ${new Date(`${targetDate}T12:00:00`).toLocaleDateString("fr-FR",{day:"numeric",month:"long"})}.`:"";
   const providerNote=agentProvider?` Analyse : ${agentProvider}.`:"";
   $("parserNotice").textContent=(parsed.uncertain.length?`À confirmer : ${parsed.uncertain.join(" · ")}.`:"")+dateNote+providerNote;
@@ -427,7 +479,7 @@ function repeatedFoodEntry(original){
 }
 function repeatFoodEntry(entryId){
   const store=get(),day=store.days[date()],original=day?.entries.find(entry=>entry.id===entryId);
-  if(!original||original.category!=="food"||day.status==="closed")return;
+  if(!original||original.category!=="food"||reportLocked(day))return;
   const repeated=repeatedFoodEntry(original);
   day.entries.push(repeated);day.updatedAt=repeated.createdAt;audit(store,"create",repeated);save(store);render();maybeSync();toast(`${original.title} ajouté à nouveau`);
 }
@@ -524,7 +576,7 @@ async function loadPublicShare(token){
 }
 function trends(s){let ds=Object.values(s.days).filter(d=>d.entries?.length),avg=fn=>ds.length?round(ds.reduce((a,d)=>a+fn(d),0)/ds.length):0;$("trendCards").innerHTML=[["Jours renseignés",ds.length],["Calories moyennes",`${Math.round(avg(d=>totals(d).k))} kcal`],["Sommeil moyen",`${avg(d=>d.entries.find(e=>e.category==="sleep")?.values.hours||0)} h`]].map(x=>`<article><span>${x[0]}</span><strong>${x[1]}</strong><p>${ds.length<3?"Davantage de jours sont nécessaires pour interpréter une tendance.":"Calculé sur les journées renseignées."}</p></article>`).join("")}
 function move(n){let d=new Date(`${date()}T12:00:00`);d.setDate(d.getDate()+n);$("entryDate").value=d.toISOString().slice(0,10);render()}
-function nav(v){document.querySelectorAll(".view").forEach(x=>x.classList.add("hidden"));$(`${v}View`).classList.remove("hidden");document.querySelectorAll(".nav-link").forEach(x=>x.classList.toggle("active",x.dataset.view===v));if(v==="privacy")loadShareLinks()}
+function nav(v){document.querySelectorAll(".view").forEach(x=>x.classList.add("hidden"));$(`${v}View`).classList.remove("hidden");document.querySelectorAll(".nav-link").forEach(x=>x.classList.toggle("active",x.dataset.view===v));if(v==="privacy"){loadShareLinks();loadNotifications()}}
 function productNutritionLabel(product){
   const value=(number,unit)=>number==null?"?":`${round(number)} ${unit}`;
   return`${value(product.calories_100g,"kcal")} · ${value(product.protein_100g,"g prot.")} · ${value(product.carbohydrates_100g,"g gluc.")} · ${value(product.fat_100g,"g lip.")} / 100 g`;
@@ -632,11 +684,11 @@ async function addSelectedProduct(){
   if(!selectedProduct)return;
   const grams=+$("productGrams").value;if(!grams||grams<=0){$("productError").textContent="Indique une quantité consommée valide.";return}
   const store=get(),day=store.days[date()];
-  if(day?.status==="closed"){$("productError").textContent="Cette journée est clôturée. Réouvre-la avant d’ajouter le produit.";return}
+  if(reportLocked(day)){$("productError").textContent="Ce rapport est terminé. Rouvre-le avant d’ajouter le produit.";return}
   $("addProductBtn").disabled=true;
   try{
     const portion=await ClairApi.calculatePortion(selectedProduct.code,grams),entry=make("food",`${round(grams,0)} g ${selectedProduct.product_name}`,`Produit Open Food Facts ${selectedProduct.code}`,{grams:round(grams,0),calories:portion.calories_estimated,protein:portion.protein_g,carbs:portion.carbohydrates_g,fat:portion.fat_g,fiber:portion.fiber_g,barcode:selectedProduct.code,brand:selectedProduct.brands,confidence:portion.confidence,source:"open_food_facts"});
-    store.days[date()]||={date:date(),timezone:"Europe/Paris",status:"open",entries:[],createdAt:new Date().toISOString()};store.days[date()].entries.push(entry);audit(store,"create",entry);store.days[date()].updatedAt=new Date().toISOString();save(store);$("productDialog").close();render();maybeSync();toast("Produit ajouté avec une estimation Open Food Facts");
+    store.days[date()]||={date:date(),timezone:"Europe/Paris",status:"draft",entries:[],createdAt:new Date().toISOString()};store.days[date()].entries.push(entry);audit(store,"create",entry);store.days[date()].updatedAt=new Date().toISOString();save(store);$("productDialog").close();render();maybeSync();toast("Produit ajouté avec une estimation Open Food Facts");
   }catch(error){$("productError").textContent=error.message}
   finally{$("addProductBtn").disabled=false}
 }
@@ -698,11 +750,11 @@ async function saveRecipe(){
 async function addSelectedRecipeToJournal(){
   if(!selectedRecipe)return;
   const servings=+$("consumedRecipeServings").value;if(!servings||servings<=0){$("recipeError").textContent="Indique un nombre de portions consommées valide.";return}
-  const store=get(),day=store.days[date()];if(day?.status==="closed"){$("recipeError").textContent="Cette journée est clôturée. Réouvre-la avant d’ajouter la recette.";return}
+  const store=get(),day=store.days[date()];if(reportLocked(day)){$("recipeError").textContent="Ce rapport est terminé. Rouvre-le avant d’ajouter la recette.";return}
   $("addRecipeToJournalBtn").disabled=true;
   try{
     const portion=await ClairApi.calculateRecipePortion(selectedRecipe.id,servings),entry=make("food",`${round(servings)} portion${servings>1?"s":""} ${selectedRecipe.name}`,`Recette enregistrée « ${selectedRecipe.name} »`,{servings:round(servings),calories:portion.calories_estimated,protein:portion.protein_g,carbs:portion.carbohydrates_g,fat:portion.fat_g,fiber:portion.fiber_g,recipeId:selectedRecipe.id,confidence:portion.confidence,source:"recipe"});
-    store.days[date()]||={date:date(),timezone:"Europe/Paris",status:"open",entries:[],createdAt:new Date().toISOString()};store.days[date()].entries.push(entry);audit(store,"create",entry);store.days[date()].updatedAt=new Date().toISOString();save(store);$("recipeDialog").close();render();maybeSync();toast("Recette ajoutée au journal");
+    store.days[date()]||={date:date(),timezone:"Europe/Paris",status:"draft",entries:[],createdAt:new Date().toISOString()};store.days[date()].entries.push(entry);audit(store,"create",entry);store.days[date()].updatedAt=new Date().toISOString();save(store);$("recipeDialog").close();render();maybeSync();toast("Recette ajoutée au journal");
   }catch(error){$("recipeError").textContent=error.message}
   finally{$("addRecipeToJournalBtn").disabled=false}
 }
@@ -733,6 +785,7 @@ $("closeAuth").onclick=()=>$("authDialog").close();$("loginBtn").onclick=()=>aut
 $("manageProfileBtn").onclick=openProfile;$("closeProfile").onclick=()=>$("profileDialog").close();$("cancelProfile").onclick=()=>$("profileDialog").close();$("saveProfile").onclick=saveProfile;
 $("aboutBtn").onclick=()=>$("aboutDialog").showModal();$("closeAbout").onclick=()=>$("aboutDialog").close();
 $("createCoachInviteBtn").onclick=createCoachInvitation;$("copyCoachInviteBtn").onclick=async()=>{await navigator.clipboard.writeText($("coachInviteLink").value);toast("Lien d’invitation copié")};$("refreshConnectionsBtn").onclick=loadConnections;
+$("refreshNotificationsBtn").onclick=loadNotifications;$("closeCoachReport").onclick=()=>$("coachReportDialog").close();$("reviewCoachReportBtn").onclick=reviewCoachReport;
 $("closeInvitation").onclick=()=>$("invitationDialog").close();$("acceptInvitationBtn").onclick=acceptInvitation;$("declineInvitationBtn").onclick=declineInvitation;
 $("syncNowBtn").onclick=()=>syncAll();$("disableSyncBtn").onclick=()=>{localStorage.setItem(SYNC_KEY,"no");lastSyncMessage="Synchronisation désactivée — les données distantes sont conservées";lastSyncError=false;updateAccountUi();toast("Synchronisation désactivée")};
 $("logoutBtn").onclick=()=>{ClairApi.logout();accountContext=null;localStorage.setItem(SYNC_KEY,"no");lastSyncMessage="Déconnecté — aucune donnée locale supprimée";lastSyncError=false;updateAccountUi();toast("Déconnexion réussie")};
