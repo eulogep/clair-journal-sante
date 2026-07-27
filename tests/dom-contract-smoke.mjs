@@ -27,5 +27,10 @@ assert.ok(html.includes('id="coachDashboardNav"'));
 assert.ok(html.includes('id="coachDashboardView"'));
 assert.ok(html.includes('id="coachDashboardStudents"'));
 assert.ok(html.includes('id="coachDashboardNotifications"'));
+assert.ok(html.includes('id="goalsNav"'));
+assert.ok(html.includes('id="goalsView"'));
+assert.ok(html.includes('id="goalsList"'));
+assert.ok(html.includes('id="studentReportComments"'));
+assert.ok(html.includes('id="coachReportComments"'));
 
 console.log("DOM contract smoke tests passed.");

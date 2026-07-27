@@ -132,6 +132,54 @@
         method: "POST"
       });
     },
+    async listGoals(studentId = "") {
+      const query = studentId ? `?student_id=${encodeURIComponent(studentId)}` : "";
+      return request(`/v1/goals${query}`);
+    },
+    async createGoal(goal) {
+      return request("/v1/goals", {
+        method: "POST",
+        body: JSON.stringify(goal)
+      });
+    },
+    async updateGoal(goalId, changes) {
+      return request(`/v1/goals/${encodeURIComponent(goalId)}`, {
+        method: "PATCH",
+        body: JSON.stringify(changes)
+      });
+    },
+    async createGoalTask(goalId, task) {
+      return request(`/v1/goals/${encodeURIComponent(goalId)}/tasks`, {
+        method: "POST",
+        body: JSON.stringify(task)
+      });
+    },
+    async completeTask(taskId, completion = {}) {
+      return request(`/v1/tasks/${encodeURIComponent(taskId)}/complete`, {
+        method: "POST",
+        body: JSON.stringify(completion)
+      });
+    },
+    async listReportComments(reportId) {
+      return request(`/v1/reports/${encodeURIComponent(reportId)}/comments`);
+    },
+    async createReportComment(reportId, body) {
+      return request(`/v1/reports/${encodeURIComponent(reportId)}/comments`, {
+        method: "POST",
+        body: JSON.stringify({ body })
+      });
+    },
+    async updateReportComment(commentId, body) {
+      return request(`/v1/comments/${encodeURIComponent(commentId)}`, {
+        method: "PATCH",
+        body: JSON.stringify({ body })
+      });
+    },
+    async deleteReportComment(commentId) {
+      return request(`/v1/comments/${encodeURIComponent(commentId)}`, {
+        method: "DELETE"
+      });
+    },
     logout() {
       sessionStorage.removeItem(TOKEN_KEY);
       sessionStorage.removeItem(EMAIL_KEY);

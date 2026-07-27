@@ -48,6 +48,7 @@ cartes sont responsive et utilisent des initiales tant que les photos de profil
 ne sont pas implémentées. Un coach peut ouvrir un rapport finalisé puis le
 marquer comme relu depuis la vue existante.
 
-Les objectifs, tâches, commentaires et photos ne sont pas affichés avec des
-valeurs fictives. Ils seront ajoutés dans les phases 6 et 7 après création de
-leurs modèles et règles d’autorisation.
+Les objectifs et tâches sont accessibles depuis la vue dédiée « Objectifs ».
+Les commentaires se consultent dans chaque rapport autorisé. Les photos ne sont
+pas affichées avec des valeurs fictives et restent prévues pour la phase
+OneDrive.

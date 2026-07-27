@@ -156,7 +156,10 @@ def test_openapi_schema_contains_public_routes():
     assert "/v1/reports/{day_date}/complete" in schema["paths"]
     assert "/v1/notifications" in schema["paths"]
     assert "/v1/coach/dashboard" in schema["paths"]
-    assert schema["info"]["version"] == "1.7.0"
+    assert "/v1/goals" in schema["paths"]
+    assert "/v1/tasks/{task_id}/complete" in schema["paths"]
+    assert "/v1/reports/{report_id}/comments" in schema["paths"]
+    assert schema["info"]["version"] == "1.8.0"
     assert schema["info"]["contact"]["name"] == "Euloge Junior MABIALA"
 
 
@@ -1037,6 +1040,319 @@ def test_coach_dashboard_filters_students_reports_and_health_metrics(
     ).json()
     assert after_revoke["summary"]["total_students"] == 1
     assert after_revoke["recent_reports"] == []
+
+
+def test_goal_assignment_task_completion_progress_and_isolation(
+    client: TestClient,
+):
+    coach_token = register(client, "goals-coach@example.com")
+    other_coach_token = register(client, "goals-other-coach@example.com")
+    student_token = register(client, "goals-student@example.com")
+    other_student_token = register(client, "goals-other-student@example.com")
+    with SessionLocal() as db:
+        assign_role(db, "goals-coach@example.com", "coach")
+        assign_role(db, "goals-other-coach@example.com", "coach")
+
+    invitation = client.post(
+        "/v1/coach/invitations",
+        headers=headers(coach_token),
+        json={"invited_email": "goals-student@example.com"},
+    ).json()
+    relationship = client.post(
+        "/v1/invitations/accept",
+        headers=headers(student_token),
+        json={
+            "token": invitation["token"],
+            "permissions": {"can_assign_goals": True},
+        },
+    ).json()
+    today = datetime.now(timezone.utc).date().isoformat()
+    created = client.post(
+        "/v1/goals",
+        headers=headers(coach_token),
+        json={
+            "student_id": relationship["student_id"],
+            "title": "Régularité du journal",
+            "description": "Compléter une action descriptive.",
+            "start_date": today,
+            "target_date": today,
+            "priority": "high",
+            "tasks": [
+                {
+                    "title": "Valider la tâche du jour",
+                    "frequency": "daily",
+                    "target_value": 1,
+                    "unit": "validation",
+                }
+            ],
+        },
+    )
+    assert created.status_code == 201
+    goal = created.json()
+    assert goal["progress_percent"] == 0
+    assert goal["tasks"][0]["start_date"] == today
+    task_id = goal["tasks"][0]["id"]
+
+    student_goals = client.get(
+        "/v1/goals", headers=headers(student_token)
+    )
+    assert student_goals.status_code == 200
+    assert [item["id"] for item in student_goals.json()] == [goal["id"]]
+    assert (
+        client.get("/v1/goals", headers=headers(other_student_token)).json()
+        == []
+    )
+    assert (
+        client.get("/v1/goals", headers=headers(other_coach_token)).json()
+        == []
+    )
+    assert (
+        client.patch(
+            f"/v1/goals/{goal['id']}",
+            headers=headers(other_coach_token),
+            json={"title": "Objectif détourné"},
+        ).status_code
+        == 404
+    )
+    assert (
+        client.post(
+            "/v1/goals",
+            headers=headers(student_token),
+            json={
+                "student_id": relationship["student_id"],
+                "title": "Interdit",
+                "start_date": today,
+            },
+        ).status_code
+        == 403
+    )
+    assert (
+        client.post(
+            f"/v1/tasks/{task_id}/complete",
+            headers=headers(other_student_token),
+            json={},
+        ).status_code
+        == 404
+    )
+
+    first_completion = client.post(
+        f"/v1/tasks/{task_id}/complete",
+        headers=headers(student_token),
+        json={"completion_date": today, "value": 1},
+    )
+    repeated_completion = client.post(
+        f"/v1/tasks/{task_id}/complete",
+        headers=headers(student_token),
+        json={"completion_date": today, "value": 99},
+    )
+    assert first_completion.status_code == 200
+    assert repeated_completion.status_code == 200
+    assert repeated_completion.json()["id"] == first_completion.json()["id"]
+    refreshed = client.get(
+        "/v1/goals", headers=headers(student_token)
+    ).json()[0]
+    assert refreshed["progress_percent"] == 100
+    assert refreshed["tasks"][0]["completion_count"] == 1
+    assert refreshed["tasks"][0]["completed_today"] is True
+
+    student_notifications = client.get(
+        "/v1/notifications", headers=headers(student_token)
+    ).json()
+    assert len(
+        [item for item in student_notifications if item["type"] == "goal_assigned"]
+    ) == 1
+    coach_notifications = client.get(
+        "/v1/notifications", headers=headers(coach_token)
+    ).json()
+    assert len(
+        [item for item in coach_notifications if item["type"] == "task_completed"]
+    ) == 1
+    assert "Régularité" not in json.dumps(
+        student_notifications + coach_notifications, ensure_ascii=False
+    )
+
+    permissions = relationship["permissions"]
+    permissions["can_assign_goals"] = False
+    assert (
+        client.put(
+            f"/v1/student/relationships/{relationship['id']}/permissions",
+            headers=headers(student_token),
+            json=permissions,
+        ).status_code
+        == 200
+    )
+    assert client.get(
+        "/v1/goals", headers=headers(coach_token)
+    ).json() == []
+    assert (
+        client.patch(
+            f"/v1/goals/{goal['id']}",
+            headers=headers(coach_token),
+            json={"status": "completed"},
+        ).status_code
+        == 404
+    )
+
+
+def test_report_comments_permissions_notifications_and_soft_delete(
+    client: TestClient,
+):
+    coach_token = register(client, "comments-coach@example.com")
+    other_coach_token = register(client, "comments-other-coach@example.com")
+    student_token = register(client, "comments-student@example.com")
+    other_student_token = register(client, "comments-other-student@example.com")
+    with SessionLocal() as db:
+        assign_role(db, "comments-coach@example.com", "coach")
+        assign_role(db, "comments-other-coach@example.com", "coach")
+
+    invitation = client.post(
+        "/v1/coach/invitations",
+        headers=headers(coach_token),
+        json={"invited_email": "comments-student@example.com"},
+    ).json()
+    relationship = client.post(
+        "/v1/invitations/accept",
+        headers=headers(student_token),
+        json={
+            "token": invitation["token"],
+            "permissions": {
+                "can_view_notes": True,
+                "can_comment": True,
+            },
+        },
+    ).json()
+    report_date = datetime.now(timezone.utc).date().isoformat()
+    assert (
+        client.post(
+            "/v1/entries",
+            headers=headers(student_token, "comment-note-entry-1"),
+            json={
+                "date": report_date,
+                "category": "note",
+                "title": "Note du rapport",
+                "source": "Une note personnelle",
+                "values": {},
+                "estimated": False,
+                "confidence": "high",
+            },
+        ).status_code
+        == 201
+    )
+    own_report = client.get(
+        f"/v1/days/{report_date}", headers=headers(student_token)
+    ).json()
+    assert (
+        client.post(
+            f"/v1/reports/{own_report['id']}/comments",
+            headers=headers(coach_token),
+            json={"body": "Commentaire sur un brouillon"},
+        ).status_code
+        == 404
+    )
+    assert (
+        client.post(
+            f"/v1/reports/{report_date}/complete",
+            headers=headers(student_token),
+        ).status_code
+        == 200
+    )
+    authorized_report = client.get(
+        f"/v1/coach/students/{relationship['student_id']}"
+        f"/days/{report_date}",
+        headers=headers(coach_token),
+    )
+    assert authorized_report.status_code == 200
+    assert authorized_report.json()["id"] == own_report["id"]
+
+    created = client.post(
+        f"/v1/reports/{own_report['id']}/comments",
+        headers=headers(coach_token),
+        json={"body": "Belle régularité sur ce rapport."},
+    )
+    assert created.status_code == 201
+    comment = created.json()
+    assert (
+        client.post(
+            f"/v1/reports/{own_report['id']}/comments",
+            headers=headers(other_coach_token),
+            json={"body": "Accès interdit"},
+        ).status_code
+        == 404
+    )
+    assert (
+        client.get(
+            f"/v1/reports/{own_report['id']}/comments",
+            headers=headers(other_student_token),
+        ).status_code
+        == 404
+    )
+    assert [
+        item["id"]
+        for item in client.get(
+            f"/v1/reports/{own_report['id']}/comments",
+            headers=headers(student_token),
+        ).json()
+    ] == [comment["id"]]
+
+    updated = client.patch(
+        f"/v1/comments/{comment['id']}",
+        headers=headers(coach_token),
+        json={"body": "Belle régularité, continue ainsi."},
+    )
+    assert updated.status_code == 200
+    assert updated.json()["edited_at"] is not None
+    notifications = client.get(
+        "/v1/notifications", headers=headers(student_token)
+    ).json()
+    comment_notifications = [
+        item for item in notifications if item["type"] == "coach_comment_added"
+    ]
+    assert len(comment_notifications) == 1
+    assert "régularité" not in json.dumps(
+        comment_notifications, ensure_ascii=False
+    ).lower()
+
+    permissions = relationship["permissions"]
+    permissions["can_comment"] = False
+    assert (
+        client.put(
+            f"/v1/student/relationships/{relationship['id']}/permissions",
+            headers=headers(student_token),
+            json=permissions,
+        ).status_code
+        == 200
+    )
+    assert (
+        client.patch(
+            f"/v1/comments/{comment['id']}",
+            headers=headers(coach_token),
+            json={"body": "Modification interdite"},
+        ).status_code
+        == 404
+    )
+    permissions["can_comment"] = True
+    assert (
+        client.put(
+            f"/v1/student/relationships/{relationship['id']}/permissions",
+            headers=headers(student_token),
+            json=permissions,
+        ).status_code
+        == 200
+    )
+    assert (
+        client.delete(
+            f"/v1/comments/{comment['id']}",
+            headers=headers(coach_token),
+        ).status_code
+        == 204
+    )
+    assert (
+        client.get(
+            f"/v1/reports/{own_report['id']}/comments",
+            headers=headers(student_token),
+        ).json()
+        == []
+    )
 
 
 def test_entry_idempotency_and_totals(client: TestClient):

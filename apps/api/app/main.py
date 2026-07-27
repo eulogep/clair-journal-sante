@@ -16,6 +16,7 @@ from .dashboard import router as dashboard_router
 from .database import Base, engine
 from .dependencies import CurrentUser, DbSession
 from .hardening import RateLimitMiddleware, SecurityHeadersMiddleware
+from .goals_comments import router as goals_comments_router
 from .models import (
     ConsentReceipt,
     Day,
@@ -113,7 +114,7 @@ async def lifespan(_: FastAPI):
 
 app = FastAPI(
     title="Clair Health Journal API",
-    version="1.7.0",
+    version="1.8.0",
     description="API privée du journal Clair. Elle n’effectue aucun diagnostic médical.",
     contact={"name": "Euloge Junior MABIALA"},
     lifespan=lifespan,
@@ -143,6 +144,7 @@ app.include_router(profiles_router)
 app.include_router(coaching_router)
 app.include_router(reports_router)
 app.include_router(dashboard_router)
+app.include_router(goals_comments_router)
 
 
 @app.get("/health")

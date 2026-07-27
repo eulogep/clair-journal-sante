@@ -337,6 +337,150 @@ class Entry(Base):
     day: Mapped[Day] = relationship(back_populates="entries")
 
 
+class Goal(Base):
+    __tablename__ = "goals"
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('draft', 'active', 'completed', 'cancelled', 'expired')",
+            name="ck_goals_status",
+        ),
+        CheckConstraint(
+            "priority IN ('low', 'medium', 'high')",
+            name="ck_goals_priority",
+        ),
+        CheckConstraint(
+            "target_date IS NULL OR target_date >= start_date",
+            name="ck_goals_date_range",
+        ),
+        CheckConstraint("coach_id <> student_id", name="ck_goals_distinct_users"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uuid4)
+    coach_id: Mapped[str] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), index=True
+    )
+    student_id: Mapped[str] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), index=True
+    )
+    title: Mapped[str] = mapped_column(String(200))
+    description: Mapped[str | None] = mapped_column(Text, nullable=True)
+    start_date: Mapped[date] = mapped_column(Date, index=True)
+    target_date: Mapped[date | None] = mapped_column(Date, nullable=True, index=True)
+    status: Mapped[str] = mapped_column(String(16), default="active", index=True)
+    priority: Mapped[str] = mapped_column(String(16), default="medium")
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, onupdate=utcnow
+    )
+    coach: Mapped[User] = relationship(foreign_keys=[coach_id])
+    student: Mapped[User] = relationship(foreign_keys=[student_id])
+    tasks: Mapped[list["GoalTask"]] = relationship(
+        back_populates="goal",
+        cascade="all, delete-orphan",
+        order_by="GoalTask.created_at",
+    )
+
+
+class GoalTask(Base):
+    __tablename__ = "tasks"
+    __table_args__ = (
+        CheckConstraint(
+            "target_value IS NULL OR target_value >= 0",
+            name="ck_tasks_target_value",
+        ),
+        CheckConstraint(
+            "end_date IS NULL OR start_date IS NULL OR end_date >= start_date",
+            name="ck_tasks_date_range",
+        ),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uuid4)
+    goal_id: Mapped[str] = mapped_column(
+        ForeignKey("goals.id", ondelete="CASCADE"), index=True
+    )
+    title: Mapped[str] = mapped_column(String(200))
+    description: Mapped[str | None] = mapped_column(Text, nullable=True)
+    frequency: Mapped[str] = mapped_column(String(50), default="once")
+    target_value: Mapped[float | None] = mapped_column(Float, nullable=True)
+    unit: Mapped[str | None] = mapped_column(String(50), nullable=True)
+    start_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    end_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow
+    )
+    goal: Mapped[Goal] = relationship(back_populates="tasks")
+    completions: Mapped[list["TaskCompletion"]] = relationship(
+        back_populates="task",
+        cascade="all, delete-orphan",
+        order_by="TaskCompletion.completion_date",
+    )
+
+
+class TaskCompletion(Base):
+    __tablename__ = "task_completions"
+    __table_args__ = (
+        UniqueConstraint(
+            "task_id",
+            "student_id",
+            "completion_date",
+            name="uq_task_completion_student_date",
+        ),
+        CheckConstraint(
+            "source IN ('manual', 'journal', 'activity', 'nutrition', 'system')",
+            name="ck_task_completions_source",
+        ),
+        CheckConstraint(
+            "value IS NULL OR value >= 0",
+            name="ck_task_completions_value",
+        ),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uuid4)
+    task_id: Mapped[str] = mapped_column(
+        ForeignKey("tasks.id", ondelete="CASCADE"), index=True
+    )
+    student_id: Mapped[str] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), index=True
+    )
+    completion_date: Mapped[date] = mapped_column(Date, index=True)
+    value: Mapped[float | None] = mapped_column(Float, nullable=True)
+    completed_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow
+    )
+    source: Mapped[str] = mapped_column(String(16), default="manual")
+    task: Mapped[GoalTask] = relationship(back_populates="completions")
+
+
+class CoachComment(Base):
+    __tablename__ = "coach_comments"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uuid4)
+    coach_id: Mapped[str] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), index=True
+    )
+    student_id: Mapped[str] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), index=True
+    )
+    daily_report_id: Mapped[str] = mapped_column(
+        ForeignKey("days.id", ondelete="CASCADE"), index=True
+    )
+    body: Mapped[str] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, index=True
+    )
+    edited_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    deleted_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    coach: Mapped[User] = relationship(foreign_keys=[coach_id])
+    student: Mapped[User] = relationship(foreign_keys=[student_id])
+    daily_report: Mapped[Day] = relationship(foreign_keys=[daily_report_id])
+
+
 class AuditEvent(Base):
     __tablename__ = "audit_events"
 

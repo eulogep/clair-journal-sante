@@ -1,5 +1,16 @@
 # Journal des modifications
 
+## 1.8.0 — 2026-07-27
+
+- Objectifs coach–élève avec statuts, priorité et progression descriptive
+- Tâches ponctuelles ou récurrentes avec valeur cible facultative
+- Validation manuelle élève idempotente par tâche et par date
+- Commentaires liés aux rapports finalisés, modifiables et supprimables par leur coach
+- Notifications génériques pour attribution, validation et commentaire
+- Vérification immédiate de `can_assign_goals`, `can_comment`, relation et propriétaire
+- Interface responsive commune aux deux rôles et retours du coach dans le journal
+- Migration réversible `0009_goals_tasks_comments`
+
 ## 1.7.0 — 2026-07-27
 
 - Dashboard coach distinct et responsive, sans remplacement du journal personnel

@@ -590,6 +590,7 @@ def read_authorized_student_day(
         if permissions.get(CATEGORY_PERMISSION.get(entry.category, ""), False)
     ]
     return CoachDayResponse(
+        id=day.id,
         date=day.date,
         status=day.status,
         entries=[

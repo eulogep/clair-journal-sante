@@ -1,13 +1,13 @@
 <!doctype html>
 <html lang="fr">
 <head>
-  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#f7f4ed"><meta name="referrer" content="no-referrer"><meta name="author" content="Euloge Junior MABIALA"><meta name="application-version" content="1.7.0">
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#f7f4ed"><meta name="referrer" content="no-referrer"><meta name="author" content="Euloge Junior MABIALA"><meta name="application-version" content="1.8.0">
   <title>Clair — Journal santé privé</title><link rel="manifest" href="manifest.webmanifest"><link rel="stylesheet" href="styles.css"><link rel="stylesheet" href="share.css">
 </head>
 <body>
   <header class="topbar">
     <a class="brand" href="#"><span class="brand-mark">C</span>Clair</a>
-    <nav><button class="nav-link active" data-view="journal">Journal</button><button id="coachDashboardNav" class="nav-link hidden" data-view="coachDashboard">Élèves</button><button class="nav-link" data-view="trends">Tendances</button><button class="nav-link" data-view="privacy">Confidentialité</button></nav>
+    <nav><button class="nav-link active" data-view="journal">Journal</button><button id="coachDashboardNav" class="nav-link hidden" data-view="coachDashboard">Élèves</button><button id="goalsNav" class="nav-link hidden" data-view="goals">Objectifs</button><button class="nav-link" data-view="trends">Tendances</button><button class="nav-link" data-view="privacy">Confidentialité</button></nav>
     <div class="header-actions"><span id="storageMode" class="private-pill"><span></span> Privé sur cet appareil</span><button id="accountBtn" class="button ghost">Se connecter</button><button id="installBtn" class="button ghost" hidden>Installer</button></div>
   </header>
   <main>
@@ -39,6 +39,10 @@
             <div id="daySignals" class="signals"></div><button id="openSummaryBtn" class="button outline">Voir le bilan complet</button>
           </section>
           <section class="privacy-note"><span>⌁</span><div><strong>Tes données restent privées</strong><p>Stockées uniquement dans ce navigateur. Rien n’est partagé sans ton action.</p></div></section>
+          <section id="studentCommentsCard" class="summary-card hidden">
+            <div class="summary-head"><div><p class="eyebrow">RETOUR DU COACH</p><h2>Commentaires</h2></div><button id="refreshStudentCommentsBtn" class="button ghost">Actualiser</button></div>
+            <div id="studentReportComments" class="comment-list">Aucun commentaire pour cette journée.</div>
+          </section>
         </aside>
       </div>
     </section>
@@ -58,7 +62,35 @@
         <section class="dashboard-section"><div class="section-title"><h2>Notifications</h2></div><div id="coachDashboardNotifications" class="dashboard-list"></div></section>
       </div>
       <p id="coachDashboardError" class="notice" role="alert"></p>
-      <p class="share-help">Les objectifs, tâches, commentaires et photos seront ajoutés dans leurs phases dédiées. Aucun indicateur médical n’est produit.</p>
+      <p class="share-help">Les objectifs, tâches et commentaires restent descriptifs. Aucun indicateur médical n’est produit.</p>
+    </section>
+    <section id="goalsView" class="view hidden page">
+      <div class="dashboard-heading">
+        <div><p class="eyebrow">SUIVI PARTAGÉ</p><h1>Avancer par étapes.</h1><p id="goalsLead" class="lead">Les objectifs et tâches restent pratiques, mesurables et non médicaux.</p></div>
+        <button id="refreshGoalsBtn" class="button outline">Actualiser</button>
+      </div>
+      <section id="coachGoalComposer" class="goal-composer hidden">
+        <div class="section-title"><div><p class="eyebrow">NOUVEL OBJECTIF</p><h2>Attribuer avec l’accord de l’élève</h2></div></div>
+        <div class="goal-form-grid">
+          <label>Élève<select id="goalStudent"></select></label>
+          <label>Titre<input id="goalTitle" maxlength="200" placeholder="Ex. Compléter le journal chaque jour"></label>
+          <label>Date de début<input id="goalStartDate" type="date"></label>
+          <label>Date cible<input id="goalTargetDate" type="date"></label>
+          <label>Priorité<select id="goalPriority"><option value="low">Basse</option><option value="medium" selected>Normale</option><option value="high">Haute</option></select></label>
+          <label class="goal-wide">Description<textarea id="goalDescription" rows="2" maxlength="4000"></textarea></label>
+          <label class="goal-wide">Première tâche<input id="goalTaskTitle" maxlength="200" placeholder="Ex. Valider le journal du jour"></label>
+          <label>Fréquence<select id="goalTaskFrequency"><option value="once">Une fois</option><option value="daily">Chaque jour</option><option value="weekly">Chaque semaine</option></select></label>
+          <label>Valeur cible<input id="goalTaskValue" type="number" min="0" step=".1"></label>
+          <label>Unité<input id="goalTaskUnit" maxlength="50" placeholder="jours, ml, séances…"></label>
+        </div>
+        <p id="goalComposerError" class="notice" role="alert"></p>
+        <button id="createGoalBtn" class="button primary">Attribuer l’objectif</button>
+      </section>
+      <section class="dashboard-section">
+        <div class="section-title"><h2 id="goalsListTitle">Objectifs en cours</h2><span id="goalsCount" class="count">0 objectif</span></div>
+        <div id="goalsList" class="goal-list"></div>
+      </section>
+      <p id="goalsError" class="notice" role="alert"></p>
     </section>
     <section id="privacyView" class="view hidden page">
       <p class="eyebrow">CONFIDENTIALITÉ</p><h1>Tu gardes le contrôle.</h1><p class="lead">Le journal reste local par défaut. Un compte et la synchronisation ne sont activés qu’à ta demande.</p>
@@ -116,7 +148,7 @@
       </section>
     </section>
   </main>
-  <footer class="app-footer"><span>Developed by Euloge Junior MABIALA</span><button id="aboutBtn" type="button">À propos</button><span>Version 1.7.0</span></footer>
+  <footer class="app-footer"><span>Developed by Euloge Junior MABIALA</span><button id="aboutBtn" type="button">À propos</button><span>Version 1.8.0</span></footer>
   <dialog id="profileDialog" class="profile-dialog">
     <button id="closeProfile" class="dialog-close" aria-label="Fermer">×</button>
     <p class="eyebrow">PROFIL DU COMPTE</p>
@@ -158,7 +190,7 @@
     <p class="eyebrow">À PROPOS</p>
     <h2>Clair — Journal santé privé</h2>
     <p>Clair aide à structurer un journal personnel de santé et de bien-être. Il ne réalise aucun diagnostic et ne remplace pas un professionnel de santé.</p>
-    <p><strong>Version 1.7.0</strong></p>
+    <p><strong>Version 1.8.0</strong></p>
     <p>Developed by Euloge Junior MABIALA</p>
   </dialog>
   <dialog id="invitationDialog" class="invitation-dialog">
@@ -190,6 +222,12 @@
     <p class="eyebrow">RAPPORT ÉLÈVE AUTORISÉ</p>
     <h2 id="coachReportTitle">Rapport journalier</h2>
     <pre id="coachReportContent"></pre>
+    <section id="coachCommentSection" class="report-comments">
+      <h3>Mes commentaires</h3>
+      <div id="coachReportComments" class="comment-list"></div>
+      <label>Ajouter un retour<textarea id="coachCommentBody" rows="3" maxlength="4000" placeholder="Un retour descriptif et encourageant…"></textarea></label>
+      <button id="addCoachCommentBtn" class="button outline">Ajouter le commentaire</button>
+    </section>
     <p id="coachReportError" class="notice" role="alert"></p>
     <div class="dialog-actions"><button id="reviewCoachReportBtn" class="button primary">Marquer comme relu</button></div>
   </dialog>

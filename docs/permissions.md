@@ -16,12 +16,12 @@ coach ne dispose d’aucune route pour les augmenter.
 | `can_view_symptoms` | symptômes déclarés |
 | `can_view_notes` | notes libres |
 | `can_view_progress_photos` | futures photos de progression |
-| `can_comment` | futurs commentaires |
-| `can_assign_goals` | futurs objectifs |
+| `can_comment` | commentaires du coach sur les rapports finalisés autorisés |
+| `can_assign_goals` | objectifs, tâches et suivi des validations |
 
-Les trois dernières capacités sont persistées dès maintenant mais leurs
-fonctionnalités arrivent dans les phases correspondantes. Leur présence ne
-donne encore accès à aucun endpoint supplémentaire.
+La permission photo reste préparatoire à la phase OneDrive. Les deux autres
+capacités activent les endpoints de la phase 6, toujours avec une relation
+`accepted` et une vérification du propriétaire à chaque requête.
 
 Une permission retirée est utilisée dès la requête suivante. Une relation
 révoquée rend toutes les permissions inopérantes.
@@ -31,3 +31,8 @@ La relecture d’un rapport exige en plus une session coach valide, une relation
 catégorie du journal (`can_view_nutrition` à `can_view_notes`). La permission
 future `can_view_progress_photos` ne donne pas, à elle seule, accès à la
 relecture d’un rapport quotidien.
+
+Un commentaire exige à la fois `can_comment` et au moins une permission de
+lecture du rapport. Un objectif exige `can_assign_goals`. Le retrait d’une de
+ces permissions bloque dès la requête suivante les créations, modifications et
+validations partagées concernées.

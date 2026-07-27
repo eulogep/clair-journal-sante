@@ -36,3 +36,8 @@ La lecture d’une journée par un coach vérifie successivement :
 
 Le texte source n’est jamais renvoyé au coach. Les valeurs sont limitées à la
 liste sûre déjà utilisée pour les partages publics.
+
+Les objectifs et commentaires ajoutent une seconde vérification de capacité :
+`can_assign_goals` ou `can_comment`. Un commentaire exige aussi une permission
+de lecture réelle du rapport. L’identifiant seul d’un objectif, d’une tâche,
+d’un commentaire ou d’un rapport ne permet jamais de contourner la relation.

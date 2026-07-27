@@ -599,6 +599,7 @@ class CoachStudentRelationshipResponse(BaseModel):
 
 
 class CoachDayResponse(BaseModel):
+    id: str
     date: date
     status: Literal["draft", "completed", "reviewed", "reopened"]
     entries: list[PublicShareEntry]
@@ -657,6 +658,180 @@ class CoachDashboardResponse(BaseModel):
     summary: CoachDashboardSummary
     students: list[CoachStudentDashboardCard]
     recent_reports: list[CoachReportSummary]
+
+
+class GoalTaskWrite(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    title: str = Field(min_length=1, max_length=200)
+    description: str | None = Field(default=None, max_length=2000)
+    frequency: str = Field(default="once", min_length=1, max_length=50)
+    target_value: float | None = Field(default=None, ge=0, le=1_000_000)
+    unit: str | None = Field(default=None, max_length=50)
+    start_date: date | None = None
+    end_date: date | None = None
+
+    @field_validator("title", "frequency")
+    @classmethod
+    def normalize_required_task_text(cls, value: str) -> str:
+        normalized = value.strip()
+        if not normalized:
+            raise ValueError("Ce champ ne peut pas être vide")
+        return normalized
+
+    @field_validator("description", "unit")
+    @classmethod
+    def normalize_optional_task_text(cls, value: str | None) -> str | None:
+        normalized = value.strip() if value is not None else None
+        return normalized or None
+
+    @model_validator(mode="after")
+    def validate_task_dates(self) -> "GoalTaskWrite":
+        if (
+            self.start_date is not None
+            and self.end_date is not None
+            and self.end_date < self.start_date
+        ):
+            raise ValueError("La date de fin précède la date de début")
+        return self
+
+
+class GoalCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    student_id: str = Field(min_length=1, max_length=36)
+    title: str = Field(min_length=1, max_length=200)
+    description: str | None = Field(default=None, max_length=4000)
+    start_date: date
+    target_date: date | None = None
+    status: Literal["draft", "active"] = "active"
+    priority: Literal["low", "medium", "high"] = "medium"
+    tasks: list[GoalTaskWrite] = Field(default_factory=list, max_length=20)
+
+    @field_validator("title")
+    @classmethod
+    def normalize_goal_title(cls, value: str) -> str:
+        normalized = value.strip()
+        if not normalized:
+            raise ValueError("Le titre ne peut pas être vide")
+        return normalized
+
+    @field_validator("description")
+    @classmethod
+    def normalize_goal_description(cls, value: str | None) -> str | None:
+        normalized = value.strip() if value is not None else None
+        return normalized or None
+
+    @model_validator(mode="after")
+    def validate_goal_dates(self) -> "GoalCreate":
+        if self.target_date is not None and self.target_date < self.start_date:
+            raise ValueError("La date cible précède la date de début")
+        return self
+
+
+class GoalUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    title: str | None = Field(default=None, min_length=1, max_length=200)
+    description: str | None = Field(default=None, max_length=4000)
+    start_date: date | None = None
+    target_date: date | None = None
+    status: Literal["draft", "active", "completed", "cancelled", "expired"] | None = None
+    priority: Literal["low", "medium", "high"] | None = None
+
+    @field_validator("title")
+    @classmethod
+    def normalize_optional_goal_title(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        normalized = value.strip()
+        if not normalized:
+            raise ValueError("Le titre ne peut pas être vide")
+        return normalized
+
+    @field_validator("description")
+    @classmethod
+    def normalize_optional_goal_description(cls, value: str | None) -> str | None:
+        normalized = value.strip() if value is not None else None
+        return normalized or None
+
+
+class TaskCompletionCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    completion_date: date | None = None
+    value: float | None = Field(default=None, ge=0, le=1_000_000)
+
+
+class TaskCompletionResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: str
+    task_id: str
+    student_id: str
+    completion_date: date
+    value: float | None
+    completed_at: datetime
+    source: Literal["manual", "journal", "activity", "nutrition", "system"]
+
+
+class GoalTaskResponse(BaseModel):
+    id: str
+    goal_id: str
+    title: str
+    description: str | None
+    frequency: str
+    target_value: float | None
+    unit: str | None
+    start_date: date | None
+    end_date: date | None
+    created_at: datetime
+    completion_count: int
+    completed_today: bool
+    completions: list[TaskCompletionResponse]
+
+
+class GoalResponse(BaseModel):
+    id: str
+    coach_id: str
+    student_id: str
+    coach_name: str
+    student_name: str
+    title: str
+    description: str | None
+    start_date: date
+    target_date: date | None
+    status: Literal["draft", "active", "completed", "cancelled", "expired"]
+    priority: Literal["low", "medium", "high"]
+    progress_percent: int
+    tasks: list[GoalTaskResponse]
+    created_at: datetime
+    updated_at: datetime
+
+
+class CoachCommentWrite(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    body: str = Field(min_length=1, max_length=4000)
+
+    @field_validator("body")
+    @classmethod
+    def normalize_comment(cls, value: str) -> str:
+        normalized = value.strip()
+        if not normalized:
+            raise ValueError("Le commentaire ne peut pas être vide")
+        return normalized
+
+
+class CoachCommentResponse(BaseModel):
+    id: str
+    coach_id: str
+    student_id: str
+    daily_report_id: str
+    coach_name: str
+    body: str
+    created_at: datetime
+    edited_at: datetime | None
 
 
 class NotificationResponse(BaseModel):

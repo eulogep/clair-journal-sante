@@ -93,6 +93,33 @@ const context = {
     if (url.endsWith("/v1/coach/students/user-1/reports/2026-07-26/review")) {
       return response(200, { date: "2026-07-26", status: "reviewed" });
     }
+    if (url.endsWith("/v1/goals") && options.method === "POST") return response(201, {
+      id: "goal-1", title: "Journal quotidien", status: "active", tasks: []
+    });
+    if (url.endsWith("/v1/goals") && (!options.method || options.method === "GET")) {
+      return response(200, [{ id: "goal-1", title: "Journal quotidien", status: "active", tasks: [] }]);
+    }
+    if (url.endsWith("/v1/goals/goal-1") && options.method === "PATCH") {
+      return response(200, { id: "goal-1", title: "Journal quotidien", status: "completed", tasks: [] });
+    }
+    if (url.endsWith("/v1/goals/goal-1/tasks") && options.method === "POST") {
+      return response(201, { id: "task-1", goal_id: "goal-1", title: "Valider", completion_count: 0 });
+    }
+    if (url.endsWith("/v1/tasks/task-1/complete")) {
+      return response(200, { id: "completion-1", task_id: "task-1", source: "manual" });
+    }
+    if (url.endsWith("/v1/reports/day-1/comments") && options.method === "POST") {
+      return response(201, { id: "comment-1", daily_report_id: "day-1", body: JSON.parse(options.body).body });
+    }
+    if (url.endsWith("/v1/reports/day-1/comments")) {
+      return response(200, [{ id: "comment-1", daily_report_id: "day-1", body: "Bravo" }]);
+    }
+    if (url.endsWith("/v1/comments/comment-1") && options.method === "PATCH") {
+      return response(200, { id: "comment-1", body: JSON.parse(options.body).body });
+    }
+    if (url.endsWith("/v1/comments/comment-1") && options.method === "DELETE") {
+      return response(204, null);
+    }
     if (url.endsWith("/v1/agent/extract")) return response(200, {
       entries: [{
         date: "2026-07-26", timezone: "Europe/Paris", category: "sleep",
@@ -212,6 +239,18 @@ assert.equal((await api.markNotificationRead("notification-1")).read_at, "2026-0
 assert.equal((await api.completeReport("2026-07-26")).status, "completed");
 assert.equal((await api.reopenReport("2026-07-26")).status, "reopened");
 assert.equal((await api.reviewStudentReport("user-1", "2026-07-26")).status, "reviewed");
+const goal = await api.createGoal({
+  student_id: "user-1", title: "Journal quotidien", start_date: "2026-07-26"
+});
+assert.equal(goal.id, "goal-1");
+assert.equal((await api.listGoals())[0].id, "goal-1");
+assert.equal((await api.updateGoal("goal-1", { status: "completed" })).status, "completed");
+assert.equal((await api.createGoalTask("goal-1", { title: "Valider" })).id, "task-1");
+assert.equal((await api.completeTask("task-1")).source, "manual");
+assert.equal((await api.listReportComments("day-1"))[0].body, "Bravo");
+assert.equal((await api.createReportComment("day-1", "Bravo")).id, "comment-1");
+assert.equal((await api.updateReportComment("comment-1", "Continue")).body, "Continue");
+assert.equal(await api.deleteReportComment("comment-1"), null);
 
 const extraction = await api.extractJournal("J’ai dormi 8 h", "2026-07-26");
 assert.equal(extraction.provider, "openai");

@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Clair Health Journal API
-  version: 1.7.0
+  version: 1.8.0
   description: API privée du journal Clair. Le schéma exécutable complet est servi sur /openapi.json.
   contact:
     name: Euloge Junior MABIALA
@@ -154,6 +154,69 @@ paths:
         "403": { description: Rôle coach requis }
         "404": { description: Élève, relation, permission ou rapport indisponible }
         "409": { description: Le rapport est encore modifiable }
+  /v1/goals:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: Lister les objectifs visibles par le compte courant
+      responses:
+        "200": { description: Objectifs, tâches, validations et progression }
+        "403": { description: Rôle non compatible }
+    post:
+      security: [{ bearerAuth: [] }]
+      summary: Attribuer un objectif et ses premières tâches
+      responses:
+        "201": { description: Objectif créé et élève notifié }
+        "403": { description: Rôle coach requis }
+        "404": { description: Relation ou permission indisponible }
+        "422": { description: Objectif invalide }
+  /v1/goals/{goal_id}:
+    patch:
+      security: [{ bearerAuth: [] }]
+      summary: Modifier un objectif appartenant au coach
+      responses:
+        "200": { description: Objectif actualisé }
+        "404": { description: Objectif, relation ou permission indisponible }
+        "422": { description: Modification invalide }
+  /v1/goals/{goal_id}/tasks:
+    post:
+      security: [{ bearerAuth: [] }]
+      summary: Ajouter une tâche à un objectif appartenant au coach
+      responses:
+        "201": { description: Tâche ajoutée }
+        "404": { description: Objectif, relation ou permission indisponible }
+  /v1/tasks/{task_id}/complete:
+    post:
+      security: [{ bearerAuth: [] }]
+      summary: Valider manuellement une tâche par l’élève propriétaire
+      responses:
+        "200": { description: Validation créée ou résultat idempotent existant }
+        "404": { description: Tâche ou relation indisponible }
+  /v1/reports/{report_id}/comments:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: Lister les commentaires autorisés d’un rapport
+      responses:
+        "200": { description: Commentaires actifs }
+        "404": { description: Rapport ou permission indisponible }
+    post:
+      security: [{ bearerAuth: [] }]
+      summary: Ajouter un commentaire coach à un rapport finalisé
+      responses:
+        "201": { description: Commentaire créé et élève notifié }
+        "404": { description: Rapport, relation ou permission indisponible }
+  /v1/comments/{comment_id}:
+    patch:
+      security: [{ bearerAuth: [] }]
+      summary: Modifier son propre commentaire coach
+      responses:
+        "200": { description: Commentaire modifié }
+        "404": { description: Commentaire ou permission indisponible }
+    delete:
+      security: [{ bearerAuth: [] }]
+      summary: Supprimer logiquement son propre commentaire coach
+      responses:
+        "204": { description: Commentaire supprimé }
+        "404": { description: Commentaire ou permission indisponible }
   /v1/agent/extract:
     post:
       security: [{ bearerAuth: [] }]

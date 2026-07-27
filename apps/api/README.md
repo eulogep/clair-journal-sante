@@ -2,7 +2,7 @@
 
 Backend FastAPI du journal santé privé.
 
-Version 1.7.0 — Developed by Euloge Junior MABIALA.
+Version 1.8.0 — Developed by Euloge Junior MABIALA.
 
 ## Développement rapide avec SQLite
 
@@ -64,9 +64,11 @@ notifications et rapports finalisés. Le rôle coach est obligatoire, mais ne
 suffit pas : chaque métrique est calculée uniquement pour les élèves liés et
 selon leurs permissions actuelles.
 
-Un rapport `draft` ou `reopened` n’est jamais exposé au coach. Les objectifs,
-tâches, commentaires et photos ne sont pas simulés par ce endpoint ; ils seront
-ajoutés avec leurs modèles dédiés.
+Un rapport `draft` ou `reopened` n’est jamais exposé au coach. Depuis la
+version 1.8, les objectifs et tâches utilisent `/v1/goals`, tandis que les
+commentaires sont liés à l’identifiant du rapport. Ils exigent respectivement
+`can_assign_goals` ou `can_comment` et une relation acceptée. Les photos ne
+sont pas simulées avant leur phase. Voir `docs/goals-comments.md`.
 
 ## PostgreSQL avec Docker
 

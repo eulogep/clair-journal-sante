@@ -54,6 +54,32 @@
 - `read_at` facultatif et `created_at`
 - unicité par destinataire, type et objet lié pour éviter les doublons
 
+## `Goal`
+
+- coach et élève propriétaires
+- titre, description, dates de début et cible
+- statut fermé et priorité descriptive
+- tâches supprimées en cascade avec l’objectif
+
+## `GoalTask`
+
+- objectif parent, titre et description
+- fréquence, valeur cible et unité facultatives
+- fenêtre de dates facultative
+
+## `TaskCompletion`
+
+- tâche et élève propriétaire
+- date et valeur facultative
+- source fermée, avec `manual` pour l’action élève
+- une seule validation par tâche, élève et date
+
+## `CoachComment`
+
+- coach, élève et rapport quotidien exacts
+- contenu, création, modification et suppression logique
+- aucune copie du rapport ou de ses valeurs
+
 ## `Entry`
 
 - `id`

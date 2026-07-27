@@ -30,6 +30,9 @@ Le navigateur constitue l’unique frontière. Il n’existe ni compte ni sépar
 - Rapport brouillon ou rouvert impossible à marquer comme relu
 - Contenu d’un rapport brouillon ou rouvert absent des lectures et agrégats coach
 - Métriques du dashboard filtrées séparément par permission, sans déduire une valeur masquée
+- Objectifs limités au coach propriétaire, à la relation acceptée et à `can_assign_goals`
+- Commentaires limités au rapport finalisé, au coach propriétaire et à `can_comment`
+- Validation de tâche réservée à l’élève ciblé et idempotente par date
 - Notifications filtrées par leur `recipient_id`, avec réponse `404` pour tout autre compte
 - Filtre `user_id` sur chaque lecture et écriture métier
 - Réponse `404` pour un objet appartenant à un autre utilisateur

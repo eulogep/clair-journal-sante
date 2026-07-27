@@ -46,6 +46,8 @@ function updateAccountUi(){
   const roleLabels={student:"Élève",coach:"Coach",admin:"Administrateur"},role=accountContext?.role;
   $("accountRole").textContent=role?`Rôle attribué par le serveur : ${roleLabels[role]||role}`:"";$("accountRole").classList.toggle("hidden",!role);
   $("coachDashboardNav").classList.toggle("hidden",role!=="coach");
+  $("goalsNav").classList.toggle("hidden",!connected||!["student","coach"].includes(role));
+  $("studentCommentsCard").classList.toggle("hidden",!connected||role!=="student");
   const managesConnections=connected&&(role==="student"||role==="coach");$("connectionPanel").classList.toggle("hidden",!managesConnections);$("coachConnectionFields").classList.toggle("hidden",role!=="coach");$("studentConnectionFields").classList.toggle("hidden",role!=="student");
   $("notificationPanel").classList.toggle("hidden",!connected);
   $("syncDescription").textContent=enabled?"Les modifications locales sont répliquées vers le compte. En cas de panne, elles restent sur cet appareil et seront reprises.":"La connexion seule n’envoie aucune donnée. La migration vers le serveur demande une action séparée.";
@@ -55,7 +57,7 @@ function updateAccountUi(){
 }
 async function loadAccountContext(){
   if(!ClairApi.isAuthenticated()){accountContext=null;updateAccountUi();return null}
-  try{accountContext=await ClairApi.me();updateAccountUi();loadConnections();loadNotifications();if(INVITATION_TOKEN)handleInvitationLink();return accountContext}
+  try{accountContext=await ClairApi.me();updateAccountUi();loadConnections();loadNotifications();if(accountContext.role==="student")loadStudentComments();if(INVITATION_TOKEN)handleInvitationLink();return accountContext}
   catch(error){accountContext=null;if(error.status===401)ClairApi.logout();updateAccountUi();return null}
 }
 const listFromInput=id=>$(id).value.split(",").map(item=>item.trim()).filter(Boolean);
@@ -122,13 +124,93 @@ async function loadNotifications(){
   emptyRoot($("notificationsList"),"Chargement…");
   try{renderNotifications(await ClairApi.listNotifications())}catch(error){emptyRoot($("notificationsList"),error.message)}
 }
+const goalStatusLabels={draft:"Brouillon",active:"En cours",completed:"Terminé",cancelled:"Annulé",expired:"Expiré"};
+const goalPriorityLabels={low:"Priorité basse",medium:"Priorité normale",high:"Priorité haute"};
+const goalFrequencyLabels={once:"Une fois",daily:"Chaque jour",weekly:"Chaque semaine"};
+function renderGoals(goals){
+  const root=$("goalsList");root.innerHTML="";$("goalsCount").textContent=`${goals.length} objectif${goals.length>1?"s":""}`;
+  if(!goals.length){root.innerHTML='<div class="empty-state">Aucun objectif partagé pour le moment.</div>';return}
+  for(const goal of goals){
+    const card=document.createElement("article"),head=document.createElement("div"),copy=document.createElement("div"),title=document.createElement("h3"),meta=document.createElement("small"),progress=document.createElement("div"),bar=document.createElement("span"),description=document.createElement("p"),tasks=document.createElement("div");
+    card.className="goal-card";head.className="goal-card-head";title.textContent=goal.title;meta.textContent=[goalStatusLabels[goal.status]||goal.status,goalPriorityLabels[goal.priority],accountContext?.role==="coach"?goal.student_name:goal.coach_name,goal.target_date?`Échéance ${dashboardDate(goal.target_date)}`:null].filter(Boolean).join(" · ");copy.append(title,meta);head.append(copy);progress.className="goal-progress";bar.style.width=`${Math.max(0,Math.min(100,goal.progress_percent))}%`;progress.appendChild(bar);description.textContent=goal.description||"Aucune description.";tasks.className="goal-tasks";
+    for(const task of goal.tasks){
+      const row=document.createElement("article"),taskCopy=document.createElement("div"),taskTitle=document.createElement("strong"),taskMeta=document.createElement("small");row.className="goal-task";taskTitle.textContent=task.title;taskMeta.textContent=[goalFrequencyLabels[task.frequency]||task.frequency,task.target_value!=null?`${task.target_value}${task.unit?` ${task.unit}`:""}`:null,`${task.completion_count} validation${task.completion_count>1?"s":""}`].filter(Boolean).join(" · ");taskCopy.append(taskTitle,taskMeta);row.appendChild(taskCopy);
+      if(accountContext?.role==="student"&&goal.status==="active"){const button=document.createElement("button");button.className="button outline";button.textContent=task.completed_today?"Validée aujourd’hui":"Valider aujourd’hui";button.disabled=task.completed_today;button.onclick=()=>completeGoalTask(task.id);row.appendChild(button)}
+      tasks.appendChild(row);
+    }
+    if(!goal.tasks.length)tasks.textContent="Aucune tâche associée.";
+    card.append(head,progress,description,tasks);
+    if(accountContext?.role==="coach"&&["draft","active"].includes(goal.status)){const actions=document.createElement("div"),complete=document.createElement("button"),cancel=document.createElement("button");actions.className="goal-actions";complete.className="button outline";complete.textContent="Marquer terminé";complete.onclick=()=>changeGoalStatus(goal.id,"completed");cancel.className="button ghost";cancel.textContent="Annuler";cancel.onclick=()=>changeGoalStatus(goal.id,"cancelled");actions.append(complete,cancel);card.appendChild(actions)}
+    root.appendChild(card);
+  }
+}
+function populateGoalStudents(relationships){
+  const select=$("goalStudent"),eligible=relationships.filter(item=>item.status==="accepted"&&item.permissions?.can_assign_goals);select.innerHTML="";
+  for(const relationship of eligible){const option=document.createElement("option");option.value=relationship.student_id;option.textContent=relationship.student_name;select.appendChild(option)}
+  $("createGoalBtn").disabled=!eligible.length;
+  if(!eligible.length){const option=document.createElement("option");option.textContent="Aucun élève n’autorise les objectifs";option.value="";select.appendChild(option)}
+}
+async function loadGoals(){
+  if(!ClairApi.isAuthenticated()||!["student","coach"].includes(accountContext?.role))return;
+  $("refreshGoalsBtn").disabled=true;$("goalsError").textContent="";$("goalsList").textContent="Chargement…";
+  const coach=accountContext.role==="coach";$("coachGoalComposer").classList.toggle("hidden",!coach);$("goalsLead").textContent=coach?"Attribue uniquement des objectifs pratiques aux élèves qui l’autorisent.":"Valide tes tâches à ton rythme. Aucun objectif ne remplace un avis professionnel.";$("goalsListTitle").textContent=coach?"Objectifs attribués":"Mes objectifs";
+  try{
+    if(coach){const [goals,relationships]=await Promise.all([ClairApi.listGoals(),ClairApi.listCoachRelationships()]);populateGoalStudents(relationships);renderGoals(goals)}
+    else renderGoals(await ClairApi.listGoals());
+  }catch(error){$("goalsError").textContent=error.message;$("goalsList").textContent="Objectifs temporairement indisponibles."}
+  finally{$("refreshGoalsBtn").disabled=false}
+}
+async function createGoal(){
+  const studentId=$("goalStudent").value,title=$("goalTitle").value.trim(),taskTitle=$("goalTaskTitle").value.trim();$("goalComposerError").textContent="";
+  if(!studentId||!title||!$("goalStartDate").value){$("goalComposerError").textContent="Choisis un élève, un titre et une date de début.";return}
+  $("createGoalBtn").disabled=true;
+  try{
+    const tasks=taskTitle?[{title:taskTitle,frequency:$("goalTaskFrequency").value,target_value:$("goalTaskValue").value===""?null:Number($("goalTaskValue").value),unit:$("goalTaskUnit").value.trim()||null}]:[];
+    await ClairApi.createGoal({student_id:studentId,title,description:$("goalDescription").value.trim()||null,start_date:$("goalStartDate").value,target_date:$("goalTargetDate").value||null,priority:$("goalPriority").value,status:"active",tasks});
+    ["goalTitle","goalDescription","goalTaskTitle","goalTaskValue","goalTaskUnit"].forEach(id=>$(id).value="");toast("Objectif attribué");await loadGoals();
+  }catch(error){$("goalComposerError").textContent=error.message}
+  finally{$("createGoalBtn").disabled=false}
+}
+async function completeGoalTask(taskId){
+  try{await ClairApi.completeTask(taskId,{});toast("Tâche validée");await loadGoals()}catch(error){toast(error.message)}
+}
+async function changeGoalStatus(goalId,status){
+  try{await ClairApi.updateGoal(goalId,{status});toast(status==="completed"?"Objectif terminé":"Objectif annulé");await loadGoals()}catch(error){toast(error.message)}
+}
+function renderReportComments(rootId,comments,{coach=false}={}){
+  const root=$(rootId);root.innerHTML="";
+  if(!comments.length){root.textContent="Aucun commentaire.";return}
+  for(const comment of comments){
+    const card=document.createElement("article"),head=document.createElement("div"),body=document.createElement("p"),meta=document.createElement("small");card.className="comment-card";head.className="comment-head";meta.textContent=`${comment.coach_name} · ${new Date(comment.created_at).toLocaleString("fr-FR")}${comment.edited_at?" · modifié":""}`;body.textContent=comment.body;head.appendChild(meta);card.append(head,body);
+    if(coach){const actions=document.createElement("div"),edit=document.createElement("button"),remove=document.createElement("button");actions.className="comment-actions";edit.className="button ghost";edit.textContent="Modifier";edit.onclick=async()=>{const body=prompt("Modifier le commentaire",comment.body)?.trim();if(!body)return;try{await ClairApi.updateReportComment(comment.id,body);await loadCoachReportComments()}catch(error){toast(error.message)}};remove.className="button ghost";remove.textContent="Supprimer";remove.onclick=async()=>{if(!confirm("Supprimer ce commentaire ?"))return;try{await ClairApi.deleteReportComment(comment.id);await loadCoachReportComments()}catch(error){toast(error.message)}};actions.append(edit,remove);card.appendChild(actions)}
+    root.appendChild(card);
+  }
+}
+async function loadCoachReportComments(){
+  const reportId=selectedCoachReport?.report?.id;if(!reportId)return;
+  $("coachReportComments").textContent="Chargement…";$("coachCommentSection").classList.remove("hidden");
+  try{renderReportComments("coachReportComments",await ClairApi.listReportComments(reportId),{coach:true});$("coachCommentBody").disabled=false;$("addCoachCommentBtn").disabled=false}
+  catch{$("coachReportComments").textContent="Commentaires non autorisés pour ce rapport.";$("coachCommentBody").disabled=true;$("addCoachCommentBtn").disabled=true}
+}
+async function addCoachComment(){
+  const reportId=selectedCoachReport?.report?.id,body=$("coachCommentBody").value.trim();if(!reportId||!body)return;
+  $("addCoachCommentBtn").disabled=true;
+  try{await ClairApi.createReportComment(reportId,body);$("coachCommentBody").value="";toast("Commentaire ajouté");await loadCoachReportComments()}catch(error){toast(error.message)}
+  finally{$("addCoachCommentBtn").disabled=false}
+}
+async function loadStudentComments(){
+  if(accountContext?.role!=="student"||!ClairApi.isAuthenticated())return;
+  $("studentReportComments").textContent="Chargement…";
+  try{const day=await ClairApi.getDay(date());renderReportComments("studentReportComments",await ClairApi.listReportComments(day.id))}
+  catch(error){$("studentReportComments").textContent=error.status===404?"Aucun rapport synchronisé pour cette journée.":"Commentaires temporairement indisponibles."}
+}
 function renderCoachReport(report){
   const labels={draft:"Brouillon",completed:"Complété",reviewed:"Relu",reopened:"Rouvert"},lines=[`Statut : ${labels[report.status]||report.status}`,`Date : ${new Date(`${selectedCoachReport.date}T12:00:00`).toLocaleDateString("fr-FR")}`,"",`Calories estimées : ${Math.round(report.totals?.calories_estimated||0)} kcal`,`Protéines : ${round(report.totals?.protein_g||0)} g`,"",...(report.entries||[]).map(entry=>`• ${entry.title}`)];
   $("coachReportTitle").textContent=selectedCoachReport.studentName;$("coachReportContent").textContent=lines.join("\n");$("reviewCoachReportBtn").disabled=report.status!=="completed";$("reviewCoachReportBtn").textContent=report.status==="reviewed"?"Déjà relu":"Marquer comme relu";
 }
 async function openCoachReport(relationship,dayDate){
-  selectedCoachReport={studentId:relationship.student_id,studentName:relationship.student_name,date:dayDate,report:null};$("coachReportError").textContent="";$("coachReportContent").textContent="Chargement…";$("reviewCoachReportBtn").disabled=true;$("coachReportDialog").showModal();
-  try{selectedCoachReport.report=await ClairApi.getAuthorizedStudentDay(relationship.student_id,dayDate);renderCoachReport(selectedCoachReport.report)}catch(error){$("coachReportError").textContent=error.message;$("coachReportContent").textContent="Rapport indisponible."}
+  selectedCoachReport={studentId:relationship.student_id,studentName:relationship.student_name,date:dayDate,report:null};$("coachReportError").textContent="";$("coachReportContent").textContent="Chargement…";$("coachReportComments").textContent="";$("coachCommentBody").value="";$("reviewCoachReportBtn").disabled=true;$("coachReportDialog").showModal();
+  try{selectedCoachReport.report=await ClairApi.getAuthorizedStudentDay(relationship.student_id,dayDate);renderCoachReport(selectedCoachReport.report);await loadCoachReportComments()}catch(error){$("coachReportError").textContent=error.message;$("coachReportContent").textContent="Rapport indisponible."}
 }
 async function reviewCoachReport(){
   if(!selectedCoachReport)return;
@@ -614,7 +696,7 @@ async function loadPublicShare(token){
 }
 function trends(s){let ds=Object.values(s.days).filter(d=>d.entries?.length),avg=fn=>ds.length?round(ds.reduce((a,d)=>a+fn(d),0)/ds.length):0;$("trendCards").innerHTML=[["Jours renseignés",ds.length],["Calories moyennes",`${Math.round(avg(d=>totals(d).k))} kcal`],["Sommeil moyen",`${avg(d=>d.entries.find(e=>e.category==="sleep")?.values.hours||0)} h`]].map(x=>`<article><span>${x[0]}</span><strong>${x[1]}</strong><p>${ds.length<3?"Davantage de jours sont nécessaires pour interpréter une tendance.":"Calculé sur les journées renseignées."}</p></article>`).join("")}
 function move(n){let d=new Date(`${date()}T12:00:00`);d.setDate(d.getDate()+n);$("entryDate").value=d.toISOString().slice(0,10);render()}
-function nav(v){document.querySelectorAll(".view").forEach(x=>x.classList.add("hidden"));$(`${v}View`).classList.remove("hidden");document.querySelectorAll(".nav-link").forEach(x=>x.classList.toggle("active",x.dataset.view===v));if(v==="privacy"){loadShareLinks();loadNotifications()}else if(v==="coachDashboard")loadCoachDashboard()}
+function nav(v){document.querySelectorAll(".view").forEach(x=>x.classList.add("hidden"));$(`${v}View`).classList.remove("hidden");document.querySelectorAll(".nav-link").forEach(x=>x.classList.toggle("active",x.dataset.view===v));if(v==="privacy"){loadShareLinks();loadNotifications()}else if(v==="coachDashboard")loadCoachDashboard();else if(v==="goals")loadGoals();else if(v==="journal")loadStudentComments()}
 function productNutritionLabel(product){
   const value=(number,unit)=>number==null?"?":`${round(number)} ${unit}`;
   return`${value(product.calories_100g,"kcal")} · ${value(product.protein_100g,"g prot.")} · ${value(product.carbohydrates_100g,"g gluc.")} · ${value(product.fat_100g,"g lip.")} / 100 g`;
@@ -816,7 +898,7 @@ async function authenticate(mode){
   }catch(error){$("authError").textContent=error.message==="API_INDISPONIBLE"?"Impossible de joindre l’API. Vérifie qu’elle fonctionne sur http://localhost:8000.":error.message}
   finally{$("loginBtn").disabled=false;$("registerBtn").disabled=false}
 }
-$("entryDate").value=today();$("analyzeBtn").onclick=add;$("naturalEntry").onkeydown=e=>{if((e.ctrlKey||e.metaKey)&&e.key==="Enter")add()};document.querySelectorAll("[data-prompt]").forEach(b=>b.onclick=()=>{$("naturalEntry").value=b.dataset.prompt;$("naturalEntry").focus()});$("previousDay").onclick=()=>move(-1);$("nextDay").onclick=()=>move(1);$("entryDate").onchange=render;document.querySelectorAll(".nav-link").forEach(b=>b.onclick=()=>nav(b.dataset.view));
+$("entryDate").value=today();$("goalStartDate").value=today();$("goalTargetDate").value=shiftDate(today(),7);$("analyzeBtn").onclick=add;$("naturalEntry").onkeydown=e=>{if((e.ctrlKey||e.metaKey)&&e.key==="Enter")add()};document.querySelectorAll("[data-prompt]").forEach(b=>b.onclick=()=>{$("naturalEntry").value=b.dataset.prompt;$("naturalEntry").focus()});$("previousDay").onclick=()=>{move(-1);loadStudentComments()};$("nextDay").onclick=()=>{move(1);loadStudentComments()};$("entryDate").onchange=()=>{render();loadStudentComments()};document.querySelectorAll(".nav-link").forEach(b=>b.onclick=()=>nav(b.dataset.view));
 $("toggleDayStatus").onclick=toggleDay;$("closeEdit").onclick=()=>$("editDialog").close();$("cancelEdit").onclick=()=>$("editDialog").close();$("saveEdit").onclick=saveEdit;
 $("accountBtn").onclick=()=>{if(ClairApi.isAuthenticated()){nav("privacy");toast("Compte connecté. Les réglages sont dans Confidentialité.")}else $("authDialog").showModal()};
 $("closeAuth").onclick=()=>$("authDialog").close();$("loginBtn").onclick=()=>authenticate("login");$("registerBtn").onclick=()=>authenticate("register");
@@ -825,6 +907,7 @@ $("aboutBtn").onclick=()=>$("aboutDialog").showModal();$("closeAbout").onclick=(
 $("createCoachInviteBtn").onclick=createCoachInvitation;$("copyCoachInviteBtn").onclick=async()=>{await navigator.clipboard.writeText($("coachInviteLink").value);toast("Lien d’invitation copié")};$("refreshConnectionsBtn").onclick=loadConnections;
 $("refreshNotificationsBtn").onclick=loadNotifications;$("closeCoachReport").onclick=()=>$("coachReportDialog").close();$("reviewCoachReportBtn").onclick=reviewCoachReport;
 $("refreshCoachDashboardBtn").onclick=loadCoachDashboard;
+$("refreshGoalsBtn").onclick=loadGoals;$("createGoalBtn").onclick=createGoal;$("refreshStudentCommentsBtn").onclick=loadStudentComments;$("addCoachCommentBtn").onclick=addCoachComment;
 $("closeInvitation").onclick=()=>$("invitationDialog").close();$("acceptInvitationBtn").onclick=acceptInvitation;$("declineInvitationBtn").onclick=declineInvitation;
 $("syncNowBtn").onclick=()=>syncAll();$("disableSyncBtn").onclick=()=>{localStorage.setItem(SYNC_KEY,"no");lastSyncMessage="Synchronisation désactivée — les données distantes sont conservées";lastSyncError=false;updateAccountUi();toast("Synchronisation désactivée")};
 $("logoutBtn").onclick=()=>{ClairApi.logout();accountContext=null;localStorage.setItem(SYNC_KEY,"no");lastSyncMessage="Déconnecté — aucune donnée locale supprimée";lastSyncError=false;updateAccountUi();toast("Déconnexion réussie")};
