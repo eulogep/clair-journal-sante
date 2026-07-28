@@ -1,5 +1,17 @@
 # Journal des modifications
 
+## 1.11.0 — 2026-07-28
+
+- Résumés descriptifs quotidiens, hebdomadaires et mensuels générés à la demande
+- Synthèse coach limitée à la relation acceptée, aux rapports finalisés et aux permissions actuelles
+- Construction déterministe avant toute reformulation distante
+- Envoi à DeepSeek des seuls agrégats autorisés, sans titre, source, note ni symptôme
+- Distinction explicite entre données déclarées, estimées et manquantes
+- Schéma de sortie strict, détection des formulations médicales et contrôle des nombres
+- Repli local automatique sans clé, sur panne, refus, format invalide ou garde de sécurité
+- Limitation de débit commune aux fonctions IA et absence de nouvelle migration
+- Interface responsive dans Tendances avec génération sur clic et fournisseur visible
+
 ## 1.10.0 — 2026-07-27
 
 - Séries de progression calculées depuis les données existantes, sans duplication

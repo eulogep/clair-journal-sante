@@ -105,6 +105,17 @@ const context = {
       date_from: "2026-07-21", date_to: "2026-07-27",
       series: [{ metric: "sleep", label: "Sommeil", unit: "h", aggregation: "sum", points: [] }]
     });
+    if (url.endsWith("/v1/ai-summaries")) return response(200, {
+      student_id: "user-1", student_name: "Alice", period: "weekly",
+      date_from: "2026-07-21", date_to: "2026-07-27",
+      headline: "Résumé descriptif de la semaine",
+      observations: ["1 rapport finalisé sur 7 jours."],
+      missing_data: [], cautious_note: "Suivi de coaching uniquement.",
+      disclaimer: "Aucun diagnostic.", provider: "deterministic",
+      model: null, fallback_reason: "ai_api_key_missing",
+      authorized_metrics: ["report_frequency"],
+      generated_at: "2026-07-27T12:00:00Z"
+    });
     if (url.endsWith("/v1/goals/goal-1") && options.method === "PATCH") {
       return response(200, { id: "goal-1", title: "Journal quotidien", status: "completed", tasks: [] });
     }
@@ -277,6 +288,11 @@ const goal = await api.createGoal({
 assert.equal(goal.id, "goal-1");
 assert.equal((await api.listGoals())[0].id, "goal-1");
 assert.equal((await api.getProgressCharts(7)).period_days, 7);
+const aiSummary = await api.createAISummary("weekly");
+assert.equal(aiSummary.provider, "deterministic");
+const aiSummaryCall = calls.at(-1);
+assert.equal(aiSummaryCall.options.method, "POST");
+assert.deepEqual(JSON.parse(aiSummaryCall.options.body), { period: "weekly" });
 assert.equal((await api.updateGoal("goal-1", { status: "completed" })).status, "completed");
 assert.equal((await api.createGoalTask("goal-1", { title: "Valider" })).id, "task-1");
 assert.equal((await api.completeTask("task-1")).source, "manual");

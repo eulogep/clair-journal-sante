@@ -160,6 +160,15 @@
       if (studentId) query.set("student_id", studentId);
       return request(`/v1/progress-charts?${query}`);
     },
+    async createAISummary(period = "weekly", studentId = "", dateTo = "") {
+      const body = { period };
+      if (studentId) body.student_id = studentId;
+      if (dateTo) body.date_to = dateTo;
+      return request("/v1/ai-summaries", {
+        method: "POST",
+        body: JSON.stringify(body)
+      });
+    },
     async createGoal(goal) {
       return request("/v1/goals", {
         method: "POST",

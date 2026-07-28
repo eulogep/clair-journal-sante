@@ -192,6 +192,9 @@
 
   $("refreshChartsBtn").onclick = load;
   $("chartPeriod").onchange = load;
-  $("chartStudent").onchange = load;
+  $("chartStudent").onchange = () => {
+    window.ClairSummaries?.reset();
+    load();
+  };
   window.ClairCharts = { load, localCharts };
 })();

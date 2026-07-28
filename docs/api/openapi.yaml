@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Clair Health Journal API
-  version: 1.10.0
+  version: 1.11.0
   description: API privée du journal Clair. Le schéma exécutable complet est servi sur /openapi.json.
   contact:
     name: Euloge Junior MABIALA
@@ -513,6 +513,35 @@ paths:
         "403": { description: Rôle ou cible invalide }
         "404": { description: Relation absente, révoquée ou non autorisée }
         "422": { description: Période invalide }
+  /v1/ai-summaries:
+    post:
+      security: [{ bearerAuth: [] }]
+      summary: Générer un résumé descriptif contrôlé à la demande
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                period:
+                  type: string
+                  enum: [daily, weekly, monthly]
+                  default: weekly
+                student_id:
+                  type: string
+                  format: uuid
+                date_to:
+                  type: string
+                  format: date
+      responses:
+        "200": { description: Résumé DeepSeek validé ou repli déterministe }
+        "401": { description: Authentification requise }
+        "403": { description: Rôle ou cible invalide }
+        "404": { description: Relation absente, révoquée ou non autorisée }
+        "422": { description: Période ou corps invalide }
+        "429": { description: Limite de débit IA atteinte }
 components:
   securitySchemes:
     bearerAuth:

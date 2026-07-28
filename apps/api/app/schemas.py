@@ -922,6 +922,32 @@ class ProgressChartsResponse(BaseModel):
     generated_at: datetime
 
 
+class AISummaryRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    period: Literal["daily", "weekly", "monthly"] = "weekly"
+    student_id: str | None = None
+    date_to: date | None = None
+
+
+class AISummaryResponse(BaseModel):
+    student_id: str
+    student_name: str
+    period: Literal["daily", "weekly", "monthly"]
+    date_from: date
+    date_to: date
+    headline: str
+    observations: list[str] = Field(max_length=6)
+    missing_data: list[str] = Field(max_length=6)
+    cautious_note: str
+    disclaimer: str
+    provider: Literal["deepseek", "deterministic"]
+    model: str | None = None
+    fallback_reason: str | None = None
+    authorized_metrics: list[str]
+    generated_at: datetime
+
+
 class NotificationResponse(BaseModel):
     id: str
     recipient_id: str

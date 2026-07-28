@@ -105,7 +105,7 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
             "/v1/invitations/decline",
         }:
             return "invitation", self.public_share_limit
-        if request.url.path == "/v1/agent/extract":
+        if request.url.path in {"/v1/agent/extract", "/v1/ai-summaries"}:
             return "agent", self.agent_limit
         return None
 

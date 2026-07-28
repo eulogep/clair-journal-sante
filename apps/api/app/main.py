@@ -10,6 +10,7 @@ from sqlalchemy.exc import IntegrityError
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from .agent import AgentExtractor, get_agent_extractor
+from .ai_summaries import router as ai_summaries_router
 from .coaching import router as coaching_router
 from .cloud_photos import router as cloud_photos_router
 from .config import get_settings
@@ -116,7 +117,7 @@ async def lifespan(_: FastAPI):
 
 app = FastAPI(
     title="Clair Health Journal API",
-    version="1.10.0",
+    version="1.11.0",
     description="API privée du journal Clair. Elle n’effectue aucun diagnostic médical.",
     contact={"name": "Euloge Junior MABIALA"},
     lifespan=lifespan,
@@ -149,6 +150,7 @@ app.include_router(dashboard_router)
 app.include_router(goals_comments_router)
 app.include_router(cloud_photos_router)
 app.include_router(progress_charts_router)
+app.include_router(ai_summaries_router)
 
 
 @app.get("/health")

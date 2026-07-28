@@ -21,6 +21,11 @@ from sqlalchemy import select
 
 from app import cloud_photos
 from app.agent import AgentExtractor
+from app.ai_summaries import (
+    AISummaryGenerator,
+    SummaryDraft,
+    get_ai_summary_generator,
+)
 from app.cloud_photos import provider_dependency
 from app.config import Settings
 from app.database import Base, SessionLocal, engine
@@ -208,11 +213,18 @@ def test_rate_limit_middleware_returns_429():
     def fake_login() -> dict[str, bool]:
         return {"ok": True}
 
+    @limited_app.post("/v1/ai-summaries")
+    def fake_summary() -> dict[str, bool]:
+        return {"ok": True}
+
     with TestClient(limited_app) as limited_client:
         assert limited_client.post("/v1/auth/token").status_code == 200
         blocked = limited_client.post("/v1/auth/token")
+        assert limited_client.post("/v1/ai-summaries").status_code == 200
+        summary_blocked = limited_client.post("/v1/ai-summaries")
     assert blocked.status_code == 429
     assert int(blocked.headers["retry-after"]) >= 1
+    assert summary_blocked.status_code == 429
 
 
 def test_production_settings_require_https_and_explicit_hosts():
@@ -272,7 +284,8 @@ def test_openapi_schema_contains_public_routes():
     assert "/v1/progress-photos" in schema["paths"]
     assert "/v1/progress-photos/{photo_id}/content" in schema["paths"]
     assert "/v1/progress-charts" in schema["paths"]
-    assert schema["info"]["version"] == "1.10.0"
+    assert "/v1/ai-summaries" in schema["paths"]
+    assert schema["info"]["version"] == "1.11.0"
     assert schema["info"]["contact"]["name"] == "Euloge Junior MABIALA"
 
 
@@ -2725,3 +2738,256 @@ def test_progress_charts_missing_days_and_coach_permissions(client: TestClient):
         ).status_code
         == 404
     )
+
+
+def test_ai_summary_requires_auth_and_has_deterministic_fallback(client: TestClient):
+    token = register(client, "summary-student@example.com")
+    payload = {
+        "period": "daily",
+        "date_to": "2026-07-27",
+    }
+    assert client.post("/v1/ai-summaries", json=payload).status_code == 401
+    assert (
+        client.post(
+            "/v1/entries",
+            headers=headers(token, "summary-entry-0001"),
+            json={
+                "date": "2026-07-27",
+                "category": "food",
+                "title": "Titre très privé",
+                "source": "Texte source qui ne doit jamais sortir",
+                "values": {
+                    "calories": 420,
+                    "protein": 18,
+                    "carbs": 50,
+                    "fat": 14,
+                },
+                "estimated": True,
+            },
+        ).status_code
+        == 201
+    )
+
+    response = client.post(
+        "/v1/ai-summaries",
+        headers=headers(token),
+        json=payload,
+    )
+    assert response.status_code == 200, response.json()
+    body = response.json()
+    assert body["provider"] == "deterministic"
+    assert body["fallback_reason"] == "ai_api_key_missing"
+    assert body["period"] == "daily"
+    assert body["date_from"] == body["date_to"] == "2026-07-27"
+    assert "protein" in body["authorized_metrics"]
+    assert any("Protéines estimées" in item for item in body["observations"])
+    serialized = json.dumps(body, ensure_ascii=False)
+    assert "Titre très privé" not in serialized
+    assert "Texte source qui ne doit jamais sortir" not in serialized
+    assert "diagnostic" in body["disclaimer"]
+
+
+def test_ai_summary_coach_permissions_filter_deepseek_payload(client: TestClient):
+    student_token = register(client, "summary-linked-student@example.com")
+    coach_token = register(client, "summary-linked-coach@example.com")
+    outsider_token = register(client, "summary-outsider@example.com")
+    with SessionLocal() as db:
+        assign_role(db, "summary-linked-coach@example.com", "coach")
+        assign_role(db, "summary-outsider@example.com", "coach")
+
+    for index, entry in enumerate(
+        [
+            {
+                "date": "2026-07-27",
+                "category": "food",
+                "title": "Repas secret du dimanche",
+                "source": "Journal alimentaire privé",
+                "values": {
+                    "calories": 650,
+                    "protein": 30,
+                    "carbs": 80,
+                    "fat": 20,
+                },
+                "estimated": True,
+            },
+            {
+                "date": "2026-07-27",
+                "category": "sleep",
+                "title": "Nuit privée",
+                "source": "Texte sommeil privé",
+                "values": {"hours": 4},
+            },
+        ]
+    ):
+        assert (
+            client.post(
+                "/v1/entries",
+                headers=headers(student_token, f"summary-coach-entry-{index:04d}"),
+                json=entry,
+            ).status_code
+            == 201
+        )
+    assert (
+        client.post(
+            "/v1/reports/2026-07-27/complete",
+            headers=headers(student_token),
+        ).status_code
+        == 200
+    )
+    invitation = client.post(
+        "/v1/coach/invitations",
+        headers=headers(coach_token),
+        json={"invited_email": "summary-linked-student@example.com"},
+    ).json()
+    relationship = client.post(
+        "/v1/invitations/accept",
+        headers=headers(student_token),
+        json={
+            "token": invitation["token"],
+            "permissions": {"can_view_nutrition": True},
+        },
+    ).json()
+    captured: dict = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content)
+        captured["body"] = body
+        facts = json.loads(body["messages"][1]["content"])
+        result = {
+            "headline": "Résumé descriptif autorisé",
+            "observations": facts["verified_observations"],
+            "cautious_note": (
+                "Ce suivi reste descriptif ; une question hors coaching peut être "
+                "adressée à un professionnel de santé."
+            ),
+        }
+        return httpx.Response(
+            200,
+            json={
+                "choices": [
+                    {
+                        "message": {
+                            "tool_calls": [
+                                {
+                                    "function": {
+                                        "name": "controlled_health_summary",
+                                        "arguments": json.dumps(
+                                            result, ensure_ascii=False
+                                        ),
+                                    }
+                                }
+                            ]
+                        }
+                    }
+                ]
+            },
+        )
+
+    settings = Settings(
+        token_secret="test-secret-that-is-long-enough-for-settings",
+        deepseek_api_key="test-deepseek-key",
+        deepseek_model="deepseek-v4-pro",
+    )
+    mock_client = httpx.Client(transport=httpx.MockTransport(handler))
+    app.dependency_overrides[get_ai_summary_generator] = lambda: AISummaryGenerator(
+        settings, mock_client
+    )
+    student_id = relationship["student_id"]
+    response = client.post(
+        "/v1/ai-summaries",
+        headers=headers(coach_token),
+        json={
+            "period": "weekly",
+            "date_to": "2026-07-27",
+            "student_id": student_id,
+        },
+    )
+    mock_client.close()
+
+    assert response.status_code == 200, response.json()
+    result = response.json()
+    assert result["provider"] == "deepseek"
+    assert set(result["authorized_metrics"]) == {
+        "calories",
+        "carbohydrates",
+        "fat",
+        "protein",
+        "report_frequency",
+    }
+    outbound = json.dumps(captured["body"], ensure_ascii=False)
+    assert "Repas secret du dimanche" not in outbound
+    assert "Journal alimentaire privé" not in outbound
+    assert "Nuit privée" not in outbound
+    assert "Texte sommeil privé" not in outbound
+    assert '"sleep"' not in captured["body"]["messages"][1]["content"]
+    assert (
+        client.post(
+            "/v1/ai-summaries",
+            headers=headers(outsider_token),
+            json={
+                "period": "weekly",
+                "student_id": student_id,
+            },
+        ).status_code
+        == 404
+    )
+
+
+def test_ai_summary_rejects_medical_output_and_survives_provider_outage():
+    draft = SummaryDraft(
+        student_id="student-id",
+        student_name="Élève Clair",
+        period="weekly",
+        date_from=date(2026, 7, 21),
+        date_to=date(2026, 7, 27),
+        observations=["1 rapport finalisé sur 7 jours."],
+        missing_data=["Aucune donnée de sommeil déclarée sur la période."],
+        authorized_metrics=["report_frequency", "sleep"],
+    )
+
+    def unsafe_handler(_: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            json={
+                "choices": [
+                    {
+                        "message": {
+                            "tool_calls": [
+                                {
+                                    "function": {
+                                        "name": "controlled_health_summary",
+                                        "arguments": json.dumps(
+                                            {
+                                                "headline": "Risque de maladie",
+                                                "observations": [
+                                                    "Tu souffres probablement d’un trouble."
+                                                ],
+                                                "cautious_note": "Consulte rapidement.",
+                                            }
+                                        ),
+                                    }
+                                }
+                            ]
+                        }
+                    }
+                ]
+            },
+        )
+
+    settings = Settings(
+        token_secret="test-secret-that-is-long-enough-for-settings",
+        deepseek_api_key="test-deepseek-key",
+    )
+    with httpx.Client(transport=httpx.MockTransport(unsafe_handler)) as http_client:
+        unsafe = AISummaryGenerator(settings, http_client).generate(draft)
+    assert unsafe.provider == "deterministic"
+    assert unsafe.fallback_reason == "deepseek_safety_guard"
+    assert unsafe.observations == draft.observations
+
+    def outage_handler(_: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError("provider unavailable")
+
+    with httpx.Client(transport=httpx.MockTransport(outage_handler)) as http_client:
+        outage = AISummaryGenerator(settings, http_client).generate(draft)
+    assert outage.provider == "deterministic"
+    assert outage.fallback_reason == "ConnectError"

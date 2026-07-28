@@ -2,7 +2,7 @@
 
 Prototype PWA local d’un journal santé intelligent.
 
-Version 1.10.0 — Developed by Euloge Junior MABIALA.
+Version 1.11.0 — Developed by Euloge Junior MABIALA.
 
 Le dépôt contient aussi un backend FastAPI dans `apps/api`, avec comptes locaux de développement, isolation des utilisateurs, audit et idempotence persistante.
 
@@ -37,6 +37,8 @@ Le dépôt contient aussi un backend FastAPI dans `apps/api`, avec comptes locau
 - Lecture coach conditionnée à `can_view_progress_photos`
 - Graphiques SVG 7, 30 ou 90 jours calculés à la demande sans table d’agrégats
 - Jours manquants explicites, repli local hors ligne et filtrage coach par métrique
+- Résumés quotidiens, hebdomadaires ou mensuels contrôlés et générés à la demande
+- Reformulation DeepSeek limitée aux agrégats autorisés, avec garde médicale et repli local
 - Recherche explicite et code-barres Open Food Facts avec cache serveur
 - Scan caméra des codes-barres EAN/UPC sur les navigateurs compatibles
 - Produits favoris synchronisés avec portion habituelle
@@ -72,6 +74,13 @@ Pour PostgreSQL, utiliser `docker compose up --build`.
 La base alimentaire requiert un compte connecté. La recherche ne se déclenche qu’avec le bouton « Rechercher » afin de respecter les limites d’Open Food Facts. Configurez un `OPEN_FOOD_FACTS_USER_AGENT` comportant un véritable contact avant tout déploiement.
 
 L’agent distant est utilisé uniquement lorsque le compte et la synchronisation sont activés. Configurez `DEEPSEEK_API_KEY` côté serveur pour utiliser DeepSeek V4 Pro, ou `OPENAI_API_KEY` pour OpenAI ; une clé ne doit jamais être placée dans le frontend. DeepSeek est prioritaire lorsque les deux sont configurés. Sans clé, en cas de panne ou si la réponse ne respecte pas le schéma, l’API revient au parseur déterministe. L’agent ne crée pas directement d’entrée : il produit au plus huit propositions validées, puis le flux existant les enregistre avec son idempotence.
+
+Le résumé contrôlé utilise uniquement DeepSeek, et seulement après un clic explicite.
+Le serveur calcule d’abord des observations déterministes depuis les catégories
+autorisées. Seuls ces agrégats, les dates et les données manquantes sont transmis :
+aucun titre, texte source, note ou symptôme ne quitte l’API. Une réponse contenant
+une conclusion médicale, un nombre non fourni ou un format invalide est rejetée au
+profit du résumé local. Voir `docs/controlled-ai-summaries.md`.
 
 Les recettes sont synchronisées avec le compte. Leurs valeurs sont recalculées à partir des quantités de chaque ingrédient ; une valeur reste inconnue lorsqu’au moins un ingrédient ne fournit pas le nutriment correspondant.
 

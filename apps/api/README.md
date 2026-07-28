@@ -2,7 +2,7 @@
 
 Backend FastAPI du journal santé privé.
 
-Version 1.10.0 — Developed by Euloge Junior MABIALA.
+Version 1.11.0 — Developed by Euloge Junior MABIALA.
 
 ## Développement rapide avec SQLite
 
@@ -85,6 +85,20 @@ documentée dans `docs/onedrive-progress-photos.md`.
 depuis les entrées, rapports, objectifs et tâches existants. Aucune table
 d’agrégats n’est créée. Pour un coach, `student_id` est obligatoire et chaque
 série est supprimée si la relation ou la permission correspondante manque.
+
+## Résumés IA contrôlés
+
+`POST /v1/ai-summaries` accepte `daily`, `weekly` ou `monthly`. Le calcul est
+éphémère : aucun résumé ni prompt n’est persisté. L’élève reçoit ses propres
+agrégats ; un coach doit fournir `student_id`, disposer d’une relation acceptée,
+et ne reçoit que les métriques autorisées issues des rapports finalisés.
+
+Le serveur construit toujours un résumé déterministe avant l’appel. DeepSeek
+reçoit uniquement les observations agrégées, les dates, les métriques autorisées
+et la liste des données manquantes. Les textes libres du journal ne sont jamais
+inclus. Une clé absente, une panne, un schéma invalide, un nombre inventé ou une
+formulation médicale déclenche le repli déterministe. La route partage la limite
+de débit des appels IA.
 
 ## PostgreSQL avec Docker
 
