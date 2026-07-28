@@ -1,3 +1,4 @@
+import os
 from pathlib import Path
 
 import httpx
@@ -6,7 +7,12 @@ from fastapi.responses import FileResponse, Response
 
 
 ROOT = Path(__file__).resolve().parents[1]
-API_URL = "http://127.0.0.1:8000"
+API_URL = os.getenv("MOBILE_TEST_API_URL", "http://127.0.0.1:8000")
+STATIC_DEMO_ONLY = os.getenv("MOBILE_TEST_STATIC_DEMO_ONLY", "").lower() in {
+    "1",
+    "true",
+    "yes",
+}
 ASSETS = {
     "index.html",
     "styles.css",
@@ -14,6 +20,9 @@ ASSETS = {
     "api-client.js",
     "barcode-polyfill-loader.js",
     "barcode-scanner.js",
+    "progress-photos.js",
+    "progress-charts.js",
+    "ai-summaries.js",
     "app.js",
     "manifest.webmanifest",
     "icon.svg",
@@ -47,12 +56,24 @@ app = FastAPI(
     methods=["GET", "POST", "PATCH", "PUT", "DELETE", "OPTIONS"],
 )
 async def proxy_api(request: Request, path: str = "") -> Response:
+    if STATIC_DEMO_ONLY:
+        if request.url.path == "/health":
+            return Response(
+                content='{"status":"ok","mode":"static-demo"}',
+                media_type="application/json",
+            )
+        return Response(
+            content='{"detail":"API désactivée sur le lien de démonstration"}',
+            status_code=503,
+            media_type="application/json",
+        )
     target_path = "/health" if request.url.path == "/health" else f"/v1/{path}"
     headers = {
         key: value
         for key, value in request.headers.items()
         if key.lower() in FORWARDED_REQUEST_HEADERS
     }
+    headers["host"] = "127.0.0.1:8000"
     async with httpx.AsyncClient(timeout=15, follow_redirects=False) as client:
         upstream = await client.request(
             request.method,
