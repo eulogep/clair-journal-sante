@@ -1,4 +1,4 @@
-const CACHE = "clair-journal-v26";
+const CACHE = "clair-journal-v27";
 const ASSETS = ["./", "./index.html", "./styles.css", "./share.css", "./api-client.js", "./progress-photos.js", "./progress-charts.js", "./ai-summaries.js", "./barcode-polyfill-loader.js", "./barcode-scanner.js", "./app.js", "./manifest.webmanifest", "./icon.svg", "./vendor/barcode/zbar-wasm.js", "./vendor/barcode/zbar.wasm", "./vendor/barcode/barcode-detector-polyfill.js"];
 const STATIC_PATHS = new Set(ASSETS.map(asset => new URL(asset, self.location.href).pathname));
 

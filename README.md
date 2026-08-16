@@ -11,7 +11,7 @@
   </p>
 
   <p>
-    <img alt="Version 1.11.0" src="https://img.shields.io/badge/version-1.11.0-1e493f?style=for-the-badge">
+    <img alt="Version 1.11.1" src="https://img.shields.io/badge/version-1.11.1-1e493f?style=for-the-badge">
     <img alt="PWA local-first" src="https://img.shields.io/badge/PWA-local--first-e8f0e6?style=for-the-badge&labelColor=18322c&color=e8f0e6">
     <img alt="FastAPI" src="https://img.shields.io/badge/API-FastAPI-05998b?style=for-the-badge">
     <img alt="PostgreSQL 17" src="https://img.shields.io/badge/PostgreSQL-17-336791?style=for-the-badge">
@@ -55,7 +55,7 @@ peut devenir plusieurs observations distinctes, éditables et traçables. Les ca
 
 ## État du projet
 
-**Version applicative : 1.11.0**<br>
+**Version applicative : 1.11.1**<br>
 **Statut : prototype avancé / préproduction**<br>
 **Langue principale : français**<br>
 **Développé par : Euloge Junior MABIALA**
@@ -597,8 +597,8 @@ Le client Android natif enveloppe la PWA avec Capacitor 8. Il conserve le foncti
 
 Chaque modification mobile sur `main` déclenche le workflow **Android APK**. L’artefact téléchargeable contient :
 
-- `Clair-1.11.0-debug.apk`, installable directement pour les essais privés ;
-- `Clair-1.11.0-debug.apk.sha256`, pour vérifier l’intégrité du fichier.
+- `Clair-1.11.1-debug.apk`, installable directement pour les essais privés ;
+- `Clair-1.11.1-debug.apk.sha256`, pour vérifier l’intégrité du fichier.
 
 Pour construire localement, installer Android Studio avec le SDK Android 36 et Java 21, puis exécuter :
 
@@ -730,6 +730,6 @@ Aucune licence publique n’est actuellement définie dans ce dépôt. L’absen
 
 <div align="center">
   <p><strong>Clair est imaginé et développé par Euloge Junior MABIALA.</strong></p>
-  <p>Version 1.11.0 — Journal santé privé, local-first et contrôlé.</p>
+  <p>Version 1.11.1 — Journal santé privé, local-first et contrôlé.</p>
   <p><em>Observer. Comprendre. Partager seulement ce que l’on choisit.</em></p>
 </div>

@@ -13,7 +13,7 @@ const storage = map => ({
 });
 
 const context = {
-  window: {},
+  window: { Capacitor: { isNativePlatform: () => true } },
   URL,
   URLSearchParams,
   sessionStorage: storage(session),
@@ -250,6 +250,8 @@ vm.createContext(context);
 vm.runInContext(fs.readFileSync(new URL("../api-client.js", import.meta.url), "utf8"), context);
 const api = context.window.ClairApi;
 
+assert.equal(api.isNativePlatform(), true);
+assert.equal(api.baseUrl(), "https://clair-api.proudmoss-95f09691.francecentral.azurecontainerapps.io");
 assert.throws(() => api.setBaseUrl("http://api.example.com"), /HTTPS/);
 assert.throws(() => api.setBaseUrl("https://api.example.com/v1"), /adresse de base/);
 api.setBaseUrl("https://api.clair.test/");

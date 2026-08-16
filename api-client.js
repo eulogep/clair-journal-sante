@@ -2,9 +2,12 @@
   const TOKEN_KEY = "clair-api-token-v1";
   const EMAIL_KEY = "clair-api-email-v1";
   const API_URL_KEY = "clair-api-url-v1";
-  const defaultUrl = window.location?.protocol === "https:"
-    ? window.location.origin
-    : "http://localhost:8000";
+  const NATIVE_API_URL = "https://clair-api.proudmoss-95f09691.francecentral.azurecontainerapps.io";
+  const defaultUrl = window.Capacitor?.isNativePlatform?.()
+    ? NATIVE_API_URL
+    : window.location?.protocol === "https:"
+      ? window.location.origin
+      : "http://localhost:8000";
 
   const token = () => sessionStorage.getItem(TOKEN_KEY);
   const configuredBaseUrl = () => localStorage.getItem(API_URL_KEY) || "";
