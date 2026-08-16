@@ -28,7 +28,7 @@ from app.ai_summaries import (
 )
 from app.cloud_photos import provider_dependency
 from app.config import Settings
-from app.database import Base, SessionLocal, engine
+from app.database import Base, SessionLocal, engine, sqlalchemy_database_url
 from app.hardening import MemoryRateLimiter, RateLimitMiddleware
 from app.manage_roles import assign_role
 from app.main import app
@@ -265,6 +265,16 @@ def test_production_settings_require_https_and_explicit_hosts():
         microsoft_redirect_uri="https://api.example.com/v1/cloud/onedrive/callback",
     )
     assert configured.onedrive_enabled is True
+
+
+def test_postgresql_urls_select_psycopg_3_driver():
+    assert sqlalchemy_database_url("postgres://user:pass@db.example/clair") == (
+        "postgresql+psycopg://user:pass@db.example/clair"
+    )
+    assert sqlalchemy_database_url("postgresql://user:pass@db.example/clair") == (
+        "postgresql+psycopg://user:pass@db.example/clair"
+    )
+    assert sqlalchemy_database_url("sqlite:///clair.db") == "sqlite:///clair.db"
 
 
 def test_openapi_schema_contains_public_routes():
