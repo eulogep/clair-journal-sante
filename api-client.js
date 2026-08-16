@@ -7,7 +7,22 @@
     : "http://localhost:8000";
 
   const token = () => sessionStorage.getItem(TOKEN_KEY);
+  const configuredBaseUrl = () => localStorage.getItem(API_URL_KEY) || "";
   const baseUrl = () => (localStorage.getItem(API_URL_KEY) || defaultUrl).replace(/\/$/, "");
+
+  function normalizeBaseUrl(value) {
+    const raw = value.trim().replace(/\/$/, "");
+    let url;
+    try { url = new URL(raw); } catch { throw new Error("Adresse serveur invalide."); }
+    const localDevelopment = ["localhost", "127.0.0.1"].includes(url.hostname);
+    if (url.protocol !== "https:" && !(url.protocol === "http:" && localDevelopment)) {
+      throw new Error("Le serveur doit utiliser HTTPS.");
+    }
+    if (url.username || url.password || url.pathname !== "/" || url.search || url.hash) {
+      throw new Error("Indique uniquement l’adresse de base du serveur.");
+    }
+    return raw;
+  }
 
   async function request(path, options = {}) {
     const headers = { "Content-Type": "application/json", ...(options.headers || {}) };
@@ -57,9 +72,11 @@
 
   window.ClairApi = {
     isAuthenticated: () => Boolean(token()),
+    isNativePlatform: () => Boolean(window.Capacitor?.isNativePlatform?.()),
     email: () => sessionStorage.getItem(EMAIL_KEY) || "",
     baseUrl,
-    setBaseUrl(url) { localStorage.setItem(API_URL_KEY, url); },
+    configuredBaseUrl,
+    setBaseUrl(url) { localStorage.setItem(API_URL_KEY, normalizeBaseUrl(url)); },
     async health() { return request("/health"); },
     async register(email, password) {
       return rememberSession(await request("/v1/auth/register", {

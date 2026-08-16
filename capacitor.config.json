@@ -1,0 +1,11 @@
+{
+  "appId": "com.eulogep.clair",
+  "appName": "Clair",
+  "webDir": "www",
+  "server": {
+    "androidScheme": "https"
+  },
+  "android": {
+    "allowMixedContent": false
+  }
+}

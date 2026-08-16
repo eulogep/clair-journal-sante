@@ -14,6 +14,7 @@ const storage = map => ({
 
 const context = {
   window: {},
+  URL,
   URLSearchParams,
   sessionStorage: storage(session),
   localStorage: storage(local),
@@ -249,6 +250,11 @@ vm.createContext(context);
 vm.runInContext(fs.readFileSync(new URL("../api-client.js", import.meta.url), "utf8"), context);
 const api = context.window.ClairApi;
 
+assert.throws(() => api.setBaseUrl("http://api.example.com"), /HTTPS/);
+assert.throws(() => api.setBaseUrl("https://api.example.com/v1"), /adresse de base/);
+api.setBaseUrl("https://api.clair.test/");
+assert.equal(api.configuredBaseUrl(), "https://api.clair.test");
+assert.equal(api.baseUrl(), "https://api.clair.test");
 assert.deepEqual(await api.health(), { status: "ok" });
 await api.register("alice@example.com", "correct-horse-battery-staple");
 assert.equal(api.isAuthenticated(), true);

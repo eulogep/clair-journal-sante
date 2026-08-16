@@ -886,9 +886,11 @@ async function deleteSelectedRecipe(){
   finally{$("deleteRecipeBtn").disabled=false}
 }
 async function authenticate(mode){
-  const email=$("authEmail").value.trim(),password=$("authPassword").value;
+  const email=$("authEmail").value.trim(),password=$("authPassword").value,serverUrl=$("apiServerUrl").value.trim();
   $("authError").textContent="";
   if(!email||password.length<12){$("authError").textContent="Saisis une adresse valide et un mot de passe d’au moins 12 caractères.";return}
+  if(ClairApi.isNativePlatform()&&!serverUrl){$("authError").textContent="Indique l’adresse HTTPS du serveur Clair pour utiliser un compte sur Android.";return}
+  try{if(serverUrl)ClairApi.setBaseUrl(serverUrl)}catch(error){$("authError").textContent=error.message;return}
   $("loginBtn").disabled=true;$("registerBtn").disabled=true;
   try{
     if(mode==="register")await ClairApi.register(email,password);else await ClairApi.login(email,password);
@@ -896,13 +898,13 @@ async function authenticate(mode){
     if(differentAccount)localStorage.setItem(SYNC_KEY,"no");
     $("authDialog").close();$("authPassword").value="";lastSyncMessage=differentAccount?"Nouveau compte détecté — synchronisation à confirmer":"Connecté — aucune donnée envoyée";lastSyncError=false;await loadAccountContext();toast(differentAccount?"Compte différent : confirme la migration avant tout envoi.":(mode==="register"?"Compte créé. La synchronisation reste désactivée.":"Connexion réussie. La synchronisation reste inchangée."));
     if(syncEnabled())syncAll({silent:true});
-  }catch(error){$("authError").textContent=error.message==="API_INDISPONIBLE"?"Impossible de joindre l’API. Vérifie qu’elle fonctionne sur http://localhost:8000.":error.message}
+  }catch(error){$("authError").textContent=error.message==="API_INDISPONIBLE"?`Impossible de joindre l’API ${ClairApi.baseUrl()}. Vérifie l’adresse du serveur et la connexion.`:error.message}
   finally{$("loginBtn").disabled=false;$("registerBtn").disabled=false}
 }
 $("entryDate").value=today();$("goalStartDate").value=today();$("goalTargetDate").value=shiftDate(today(),7);$("analyzeBtn").onclick=add;$("naturalEntry").onkeydown=e=>{if((e.ctrlKey||e.metaKey)&&e.key==="Enter")add()};document.querySelectorAll("[data-prompt]").forEach(b=>b.onclick=()=>{$("naturalEntry").value=b.dataset.prompt;$("naturalEntry").focus()});$("previousDay").onclick=()=>{move(-1);loadStudentComments()};$("nextDay").onclick=()=>{move(1);loadStudentComments()};$("entryDate").onchange=()=>{render();loadStudentComments()};document.querySelectorAll(".nav-link").forEach(b=>b.onclick=()=>nav(b.dataset.view));
 $("toggleDayStatus").onclick=toggleDay;$("closeEdit").onclick=()=>$("editDialog").close();$("cancelEdit").onclick=()=>$("editDialog").close();$("saveEdit").onclick=saveEdit;
 $("accountBtn").onclick=()=>{if(ClairApi.isAuthenticated()){nav("privacy");toast("Compte connecté. Les réglages sont dans Confidentialité.")}else $("authDialog").showModal()};
-$("closeAuth").onclick=()=>$("authDialog").close();$("loginBtn").onclick=()=>authenticate("login");$("registerBtn").onclick=()=>authenticate("register");
+$("apiServerUrl").value=ClairApi.configuredBaseUrl()||(ClairApi.isNativePlatform()?"":ClairApi.baseUrl());$("closeAuth").onclick=()=>$("authDialog").close();$("loginBtn").onclick=()=>authenticate("login");$("registerBtn").onclick=()=>authenticate("register");
 $("manageProfileBtn").onclick=openProfile;$("closeProfile").onclick=()=>$("profileDialog").close();$("cancelProfile").onclick=()=>$("profileDialog").close();$("saveProfile").onclick=saveProfile;
 $("aboutBtn").onclick=()=>$("aboutDialog").showModal();$("closeAbout").onclick=()=>$("aboutDialog").close();
 $("createCoachInviteBtn").onclick=createCoachInvitation;$("copyCoachInviteBtn").onclick=async()=>{await navigator.clipboard.writeText($("coachInviteLink").value);toast("Lien d’invitation copié")};$("refreshConnectionsBtn").onclick=loadConnections;
@@ -925,6 +927,6 @@ $("deleteAllBtn").onclick=()=>{if(confirm("Supprimer définitivement les donnée
 $("localConsent").onchange=e=>$("acceptConsent").disabled=!e.target.checked;
 $("acceptConsent").onclick=()=>{localStorage.setItem(CONSENT_KEY,JSON.stringify({accepted:true,at:new Date().toISOString(),scope:"local-health-data"}));$("consentDialog").close();toast("Consentement enregistré");if(INVITATION_TOKEN)handleInvitationLink()};
 $("consentDialog").addEventListener("cancel",event=>event.preventDefault());
-window.addEventListener("beforeinstallprompt",e=>{e.preventDefault();deferredPrompt=e;$("installBtn").hidden=false});window.addEventListener("pagehide",stopBarcodeScanner);window.addEventListener("clair-barcode-ready",updateScannerAvailability);$("installBtn").onclick=()=>deferredPrompt?.prompt();if("serviceWorker"in navigator)window.addEventListener("load",()=>navigator.serviceWorker.register("service-worker.js"));updateScannerAvailability();render();
+window.addEventListener("beforeinstallprompt",e=>{e.preventDefault();deferredPrompt=e;$("installBtn").hidden=false});window.addEventListener("pagehide",stopBarcodeScanner);window.addEventListener("clair-barcode-ready",updateScannerAvailability);$("installBtn").onclick=()=>deferredPrompt?.prompt();if(!ClairApi.isNativePlatform()&&"serviceWorker"in navigator)window.addEventListener("load",()=>navigator.serviceWorker.register("service-worker.js"));updateScannerAvailability();render();
 if(PUBLIC_SHARE_TOKEN)loadPublicShare(PUBLIC_SHARE_TOKEN);else if(!localStorage.getItem(CONSENT_KEY))$("consentDialog").showModal();else if(INVITATION_TOKEN)handleInvitationLink();
 updateAccountUi();if(ClairApi.isAuthenticated())loadAccountContext();if(!PUBLIC_SHARE_TOKEN&&syncEnabled()&&ClairApi.isAuthenticated())syncAll({silent:true});

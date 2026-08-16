@@ -1,0 +1,34 @@
+.auth-dialog > label {
+  display: grid;
+  gap: 7px;
+  margin-top: 14px;
+  color: var(--muted);
+  font-size: .78rem;
+}
+
+.auth-dialog > label input {
+  width: 100%;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: #fff;
+  padding: 11px;
+  color: var(--ink);
+}
+
+.field-help {
+  margin: 6px 0 14px;
+  color: var(--muted);
+  font-size: .72rem;
+  line-height: 1.45;
+}
+
+@supports (padding: env(safe-area-inset-top)) {
+  .topbar {
+    height: calc(76px + env(safe-area-inset-top));
+    padding-top: env(safe-area-inset-top);
+  }
+
+  .app-footer {
+    padding-bottom: calc(30px + env(safe-area-inset-bottom));
+  }
+}

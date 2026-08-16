@@ -1,8 +1,8 @@
 <!doctype html>
 <html lang="fr">
 <head>
-  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#f7f4ed"><meta name="referrer" content="no-referrer"><meta name="author" content="Euloge Junior MABIALA"><meta name="application-version" content="1.10.0">
-  <title>Clair — Journal santé privé</title><link rel="manifest" href="manifest.webmanifest"><link rel="stylesheet" href="styles.css"><link rel="stylesheet" href="share.css">
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#f7f4ed"><meta name="referrer" content="no-referrer"><meta name="author" content="Euloge Junior MABIALA"><meta name="application-version" content="1.11.0">
+  <title>Clair — Journal santé privé</title><link rel="manifest" href="manifest.webmanifest"><link rel="stylesheet" href="styles.css"><link rel="stylesheet" href="share.css"><link rel="stylesheet" href="mobile.css">
 </head>
 <body>
   <header class="topbar">
@@ -345,6 +345,8 @@
     <button id="closeAuth" class="dialog-close" aria-label="Fermer">×</button>
     <p class="eyebrow">COMPTE CLAIR</p><h2>Retrouver son journal.</h2>
     <p>La création d’un compte n’active pas automatiquement la synchronisation des données déjà présentes.</p>
+    <label>Serveur API <small>(HTTPS sur mobile)</small><input id="apiServerUrl" type="url" inputmode="url" autocomplete="url" placeholder="https://api.exemple.fr" maxlength="2048"></label>
+    <p class="field-help">Nécessaire dans l’application Android pour les comptes, produits et fonctions coach–élève. Aucune clé API ne doit être saisie ici.</p>
     <label>Adresse e-mail<input id="authEmail" type="email" autocomplete="email" maxlength="320"></label>
     <label>Mot de passe<input id="authPassword" type="password" autocomplete="current-password" minlength="12" maxlength="200"></label>
     <p id="authError" class="notice" role="alert"></p>
