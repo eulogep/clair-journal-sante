@@ -1,123 +1,715 @@
-# Clair — Journal santé privé
+<div align="center">
+  <img src="./icon.svg" width="104" height="104" alt="Logo de Clair">
 
-Prototype PWA local d’un journal santé intelligent.
+  <h1>Clair</h1>
 
-Version 1.11.0 — Developed by Euloge Junior MABIALA.
+  <p><strong>Le journal santé privé qui transforme le quotidien en données utiles,<br>sans transformer l’utilisateur en diagnostic.</strong></p>
 
-Le dépôt contient aussi un backend FastAPI dans `apps/api`, avec comptes locaux de développement, isolation des utilisateurs, audit et idempotence persistante.
+  <p>
+    Une PWA local-first, une API sécurisée et une plateforme coach–élève<br>
+    conçues autour du consentement, de la lisibilité et du contrôle des données.
+  </p>
+
+  <p>
+    <img alt="Version 1.11.0" src="https://img.shields.io/badge/version-1.11.0-1e493f?style=for-the-badge">
+    <img alt="PWA local-first" src="https://img.shields.io/badge/PWA-local--first-e8f0e6?style=for-the-badge&labelColor=18322c&color=e8f0e6">
+    <img alt="FastAPI" src="https://img.shields.io/badge/API-FastAPI-05998b?style=for-the-badge">
+    <img alt="PostgreSQL 17" src="https://img.shields.io/badge/PostgreSQL-17-336791?style=for-the-badge">
+    <img alt="Confidentialité par défaut" src="https://img.shields.io/badge/confidentialité-par_défaut-5e8068?style=for-the-badge">
+  </p>
+
+  <p>
+    <a href="#pourquoi-clair">Vision</a> ·
+    <a href="#fonctionnalités">Fonctionnalités</a> ·
+    <a href="#architecture-technique">Architecture</a> ·
+    <a href="#design-et-expérience">Design</a> ·
+    <a href="#démarrage-rapide">Installation</a> ·
+    <a href="#sécurité-et-confidentialité">Sécurité</a> ·
+    <a href="#documentation">Documentation</a>
+  </p>
+</div>
+
+---
+
+> [!IMPORTANT]
+> Clair est un outil de journalisation, d’observation et de coaching. Il ne produit ni diagnostic, ni prescription, ni recommandation médicale. Le dépôt est un prototype avancé : il n’est pas présenté comme un dossier médical certifié ou comme une solution d’hébergement HDS.
+
+## Pourquoi Clair
+
+La plupart des outils de suivi imposent un formulaire avant même de laisser l’utilisateur raconter sa journée. Clair prend le chemin inverse : **la saisie naturelle d’abord, la structure ensuite**.
+
+Une phrase comme :
+
+> « J’ai dormi 7 h 30, bu 1,5 litre d’eau et couru 5 km ce matin. »
+
+peut devenir plusieurs observations distinctes, éditables et traçables. Les calculs sont déterministes, les estimations sont signalées et aucune donnée locale n’est synchronisée sans action explicite.
+
+| Principe | Traduction dans le produit |
+|---|---|
+| **Privé par défaut** | Journal local, consentement préalable, synchronisation volontaire |
+| **Clair plutôt que magique** | Valeurs calculées, estimées et manquantes visuellement distinguées |
+| **Contrôle utilisateur** | Correction, suppression, export, partage sélectif et révocation |
+| **Coaching sans surveillance** | L’élève choisit chaque permission accordée au coach |
+| **IA sous contrainte** | Schémas stricts, agrégats minimisés et repli déterministe |
+| **Aucune conclusion médicale** | Descriptions prudentes et orientation vers un professionnel si nécessaire |
+
+## État du projet
+
+**Version applicative : 1.11.0**<br>
+**Statut : prototype avancé / préproduction**<br>
+**Langue principale : français**<br>
+**Développé par : Euloge Junior MABIALA**
+
+Le socle fonctionnel couvre aujourd’hui :
+
+- la PWA hors ligne et le journal local ;
+- les comptes et la synchronisation volontaire ;
+- l’isolation multi-utilisateur dans PostgreSQL ;
+- la relation coach–élève à permissions fines ;
+- les rapports, objectifs, tâches et commentaires ;
+- les produits alimentaires, favoris et recettes ;
+- les graphiques de progression ;
+- les résumés IA contrôlés ;
+- les photos privées via OneDrive lorsque Microsoft Entra est configuré.
+
+Quelques chiffres sur le dépôt actuel :
+
+| Élément | État |
+|---|---:|
+| Routes HTTP FastAPI | 70 |
+| Migrations Alembic | 10 |
+| Tests API Python | 46 |
+| Suites smoke JavaScript | 7 |
+| Base de production ciblée | PostgreSQL 17 |
+| Bibliothèque UI frontend | Aucune |
+| Bibliothèque de graphiques | Aucune — SVG natif |
+| Scripts analytiques tiers | Aucun |
 
 ## Fonctionnalités
 
-- Saisie naturelle de plusieurs informations dans une phrase
-- Extraction structurée optionnelle par DeepSeek ou OpenAI, avec validation serveur et repli local
-- Reconnaissance locale d’aliments courants, du sommeil, du poids, de l’eau et de l’activité
-- Estimations nutritionnelles explicitement signalées
-- Journal quotidien structuré et suppression entrée par entrée
-- Corrections naturelles, suppression ciblée et déplacement vers la veille
-- Édition directe, clôture et réouverture d’une journée
-- Dates naturelles : hier, avant-hier et jours de semaine précédents
-- Activités structurées : durée, séries, répétitions, charge, distance et intensité
-- Bilan provisoire, tendances prudentes, export/import JSON
-- Partage avec autorisations explicites pour le poids, le sommeil et l’activité
-- Liens temporaires et révocables limités à des catégories explicites
-- Historique des consultations sans stockage de l’adresse IP du lecteur
-- Compte, migration volontaire et synchronisation avec reprise en cas de panne
-- Rôles serveur `student`, `coach` et `admin`, avec profils spécialisés
-- Profil élève ou coach modifiable sans permettre de changer son propre rôle
-- Invitations coach temporaires avec jeton haché, acceptation ou refus par l’élève
-- Relations coach–élève révocables et permissions par catégorie contrôlées par l’élève
-- Rapports quotidiens en brouillon, complétés, relus ou rouverts avec horodatages
-- Notifications internes minimales et relecture réservée au coach lié et autorisé
-- Dashboard coach mobile avec élèves liés, rapports finalisés et métriques autorisées
-- Objectifs partagés, tâches validables par l’élève et progression actualisée
-- Commentaires du coach liés aux rapports, modifiables et supprimables
-- Photos privées dans le dossier d’application OneDrive, sans URL publique
-- Import caméra ou photothèque, compression locale et reprise hors ligne IndexedDB
-- Galerie filtrable et comparaison côte à côte sans analyse morphologique
-- Lecture coach conditionnée à `can_view_progress_photos`
-- Graphiques SVG 7, 30 ou 90 jours calculés à la demande sans table d’agrégats
-- Jours manquants explicites, repli local hors ligne et filtrage coach par métrique
-- Résumés quotidiens, hebdomadaires ou mensuels contrôlés et générés à la demande
-- Reformulation DeepSeek limitée aux agrégats autorisés, avec garde médicale et repli local
-- Recherche explicite et code-barres Open Food Facts avec cache serveur
-- Scan caméra des codes-barres EAN/UPC sur les navigateurs compatibles
-- Produits favoris synchronisés avec portion habituelle
-- Répétition explicite d’une entrée alimentaire depuis le journal
-- Recettes privées composées de produits, avec calcul total et par portion
-- Stockage local et partage uniquement à l’initiative de l’utilisateur
-- Consentement explicite au premier démarrage et prévention des doublons
-- Avertissement prudent pour les symptômes qui dépassent le cadre du journal
+### Journal personnel
 
-## Lancer le prototype
+- Saisie naturelle de plusieurs observations dans une seule phrase
+- Alimentation, activité, sommeil, hydratation, poids, digestion, symptômes, bien-être et notes
+- Dates naturelles : aujourd’hui, hier, avant-hier et jours précédents
+- Activités structurées : durée, distance, séries, répétitions, charge et intensité
+- Correction naturelle, édition directe, suppression ciblée et déplacement de date
+- Clôture, réouverture et historique du cycle de vie d’une journée
+- Totaux nutritionnels recalculés depuis les entrées, jamais stockés comme vérité indépendante
+- Export et import JSON
+- Audit minimal et prévention des doublons
+
+### Nutrition et produits
+
+- Recherche explicite dans Open Food Facts
+- Lecture de codes EAN/UPC par caméra lorsque le navigateur le permet
+- Repli local ZBar/WebAssembly lorsque `BarcodeDetector` est absent
+- Saisie manuelle permanente du nom ou du code-barres
+- Cache serveur des produits et des recherches
+- Portions recalculées depuis les valeurs normalisées pour 100 g
+- Produits favoris avec portion habituelle
+- Recettes privées, ingrédients ordonnés et calcul par portion
+- Données absentes conservées comme inconnues plutôt que remplacées par zéro
+
+### Plateforme coach–élève
+
+- Rôles serveur `student`, `coach` et `admin`
+- Profils spécialisés sans changement libre de rôle
+- Invitations temporaires liées à l’adresse exacte de l’élève
+- Jetons affichés une seule fois et conservés uniquement sous forme hachée
+- Acceptation, refus, expiration, révocation et protection contre le rejeu
+- Douze permissions indépendantes contrôlées par l’élève
+- Dashboard coach responsive limité aux élèves réellement liés
+- Rapports quotidiens : brouillon, complété, relu ou rouvert
+- Notifications internes sans copie de données de santé
+- Objectifs partagés et tâches validables par l’élève
+- Commentaires du coach sur les rapports autorisés
+- Révocation effective dès la requête suivante
+
+### Progression
+
+- Séries de 7, 30 ou 90 jours
+- Poids, énergie, nutrition, hydratation, sommeil, activité, rapports, objectifs et tâches
+- Graphiques SVG générés à la demande
+- Jours manquants affichés comme tels
+- Données locales utilisées en repli lorsque l’élève est hors ligne
+- Filtrage indépendant de chaque métrique côté coach
+- Aucun agrégat persistant supplémentaire dans la base
+
+### Photos privées
+
+- Connexion OneDrive avec OAuth, PKCE S256 et `state` anti-CSRF
+- Scope minimal `Files.ReadWrite.AppFolder`
+- Jetons Microsoft chiffrés en AES-256-GCM côté serveur
+- Import depuis la caméra ou la photothèque
+- Orientation, redimensionnement, recompression et suppression des métadonnées
+- Limite serveur à 4 Mo après traitement
+- File d’attente hors ligne IndexedDB et reprise idempotente
+- Galerie filtrable et comparaison côte à côte
+- Aucune analyse morphologique, posturale ou médicale
+- Accès coach soumis à `can_view_progress_photos`
+
+### IA contrôlée
+
+- Extraction distante optionnelle avec DeepSeek ou OpenAI
+- Maximum de huit propositions structurées par requête
+- Validation serveur avant enregistrement
+- Repli automatique vers le parseur déterministe
+- Résumés quotidiens, hebdomadaires ou mensuels déclenchés uniquement par clic
+- DeepSeek limité aux agrégats autorisés
+- Aucun nom, e-mail, texte source, symptôme, commentaire ou photo transmis pour les résumés
+- Rejet des conclusions médicales, nombres inventés et sorties hors schéma
+- Champ `provider` explicite : `deepseek` ou `deterministic`
+
+## Une confidentialité réellement visible
+
+Le modèle local-first n’est pas un slogan marketing. Il détermine le comportement de l’application :
+
+```mermaid
+flowchart LR
+    U["Utilisateur"] -->|"saisie"| PWA["PWA Clair"]
+    PWA --> PARSER["Parseur déterministe"]
+    PARSER --> LOCAL[("Stockage local")]
+
+    LOCAL -.->|"synchronisation volontaire"| API["API FastAPI"]
+    API -->|"transactions isolées par propriétaire"| PG[("PostgreSQL")]
+
+    API -.->|"requête explicite et minimale"| AI["DeepSeek / OpenAI"]
+    API -.->|"produits uniquement"| OFF["Open Food Facts"]
+    API -.->|"scope App Folder"| OD["OneDrive privé"]
+
+    PWA -->|"export ou partage explicite"| SHARE["Destinataire choisi"]
+```
+
+- Sans compte ni synchronisation, le journal reste dans le navigateur.
+- Le service worker met en cache les ressources statiques, **jamais les réponses API authentifiées**.
+- Le token de session reste dans `sessionStorage`.
+- Les liens sensibles utilisent un fragment `#share=` ou `#invite=` afin que leur jeton ne soit pas envoyé dans les journaux HTTP.
+- Les photos ne disposent d’aucune URL OneDrive publique permanente.
+
+## Architecture technique
+
+### Vue d’ensemble
+
+```mermaid
+flowchart TB
+    subgraph Client["Navigateur / PWA"]
+        UI["HTML sémantique + CSS responsive"]
+        APP["JavaScript natif"]
+        SW["Service Worker"]
+        LS[("localStorage")]
+        IDB[("IndexedDB photos")]
+        WASM["ZBar WebAssembly"]
+    end
+
+    subgraph Server["API FastAPI"]
+        AUTH["Authentification et rôles"]
+        DOMAIN["Journal, rapports, coaching"]
+        POLICY["Permissions et isolation"]
+        AGENT["Agent structuré et gardes IA"]
+        MEDIA["Traitement Pillow"]
+        CACHE["Cache Open Food Facts"]
+    end
+
+    subgraph Data["Données et services"]
+        DB[("PostgreSQL 17")]
+        GRAPH["Microsoft Graph / OneDrive"]
+        FOOD["Open Food Facts"]
+        LLM["DeepSeek ou OpenAI"]
+    end
+
+    UI --> APP
+    APP --> SW
+    APP --> LS
+    APP --> IDB
+    APP --> WASM
+    APP -->|"HTTPS / JSON / Bearer"| AUTH
+    AUTH --> POLICY
+    POLICY --> DOMAIN
+    DOMAIN --> DB
+    AGENT --> LLM
+    CACHE --> FOOD
+    MEDIA --> GRAPH
+```
+
+### Stack
+
+| Couche | Technologies | Rôle |
+|---|---|---|
+| Interface | HTML5, CSS3, JavaScript natif | Interface légère, sans framework ni build obligatoire |
+| PWA | Manifest, Service Worker, Cache API | Installation et consultation hors ligne |
+| Stockage navigateur | `localStorage`, IndexedDB | Journal local et file de photos |
+| Scan | `BarcodeDetector`, ZBar WASM | Lecture EAN/UPC locale |
+| API | FastAPI 0.139, Uvicorn, Pydantic | Contrats HTTP, validation et orchestration |
+| Domaine | Python 3.13 | Règles métier et calculs déterministes |
+| Persistance | SQLAlchemy 2, Alembic | Transactions, isolation et migrations |
+| Base | PostgreSQL 17 | Persistance partagée |
+| Images | Pillow | Validation, orientation et recompression |
+| OAuth | Microsoft Graph, PKCE, AES-GCM | Photos dans le dossier OneDrive de l’utilisateur |
+| Tests | Pytest, HTTPX, scripts Node | API, migrations, contrats DOM et PWA |
+| Conteneurs | Docker, Docker Compose | Développement reproductible |
+| CI | GitHub Actions | Lint, tests, audit et build d’image |
+
+### Organisation du dépôt
+
+```text
+.
+├── index.html                     Interface PWA
+├── styles.css / share.css         Design system et vues partagées
+├── app.js                         Journal local et orchestration UI
+├── api-client.js                  Client HTTP et session
+├── progress-*.js                  Photos et graphiques
+├── ai-summaries.js                Résumés contrôlés
+├── barcode-*.js                   Scan et repli navigateur
+├── service-worker.js              Cache statique hors ligne
+├── vendor/barcode/                ZBar WASM auto-hébergé
+├── apps/api/
+│   ├── app/                       API et domaine
+│   ├── migrations/                Historique Alembic
+│   ├── tests/                     Tests API et sécurité
+│   ├── Dockerfile                 Image Python non-root
+│   └── requirements*.txt          Dépendances verrouillées
+├── docs/
+│   ├── adr/                       Décisions d’architecture
+│   ├── architecture/              Contexte, modèle et conteneurs
+│   ├── privacy/                   Consentement et classification
+│   └── security/                  Accès et menaces
+├── tests/                         Suites smoke JavaScript
+├── tools/                         Sauvegarde, restauration et test mobile
+├── docker-compose.yml             Stack locale API + PostgreSQL
+└── .github/workflows/ci.yml       Intégration continue
+```
+
+## Modèle coach–élève
+
+Le rôle de coach ne donne jamais, à lui seul, accès à un journal.
+
+```mermaid
+sequenceDiagram
+    participant C as Coach
+    participant A as API Clair
+    participant E as Élève
+    participant D as PostgreSQL
+
+    C->>A: Créer une invitation pour une adresse précise
+    A->>D: Stocker uniquement le SHA-256 du jeton
+    A-->>C: Afficher le lien une seule fois
+    C-->>E: Transmettre le lien
+    E->>A: Résoudre le jeton avec le compte invité
+    E->>A: Choisir les permissions et accepter
+    A->>D: Verrouiller puis créer la relation atomiquement
+    C->>A: Demander une donnée élève
+    A->>D: Vérifier rôle + relation + permission + propriétaire
+    A-->>C: Retourner uniquement les catégories autorisées
+```
+
+Permissions disponibles :
+
+| Lecture | Collaboration |
+|---|---|
+| Nutrition | Commenter un rapport |
+| Activité | Attribuer des objectifs |
+| Hydratation | Consulter les photos de progression |
+| Sommeil | — |
+| Poids | — |
+| Bien-être | — |
+| Digestion | — |
+| Symptômes | — |
+| Notes | — |
+
+Toutes les permissions sont désactivées par défaut. Le coach ne possède aucune route permettant de les augmenter.
+
+## Design et expérience
+
+Clair adopte une direction visuelle calme, éditoriale et non clinique. L’objectif est de rendre la donnée lisible sans créer une atmosphère de surveillance ou de performance permanente.
+
+### Identité visuelle
+
+| Token | Valeur | Usage |
+|---|---|---|
+| `--ink` | `#18322c` | Texte principal, contraste et structure |
+| `--green` | `#1e493f` | Actions primaires et identité |
+| `--mint` | `#e8f0e6` | États doux, icônes et surfaces secondaires |
+| `--paper` | `#fffdf8` | Cartes et zones de lecture |
+| `--muted` | `#71817b` | Métadonnées et informations secondaires |
+| `--line` | `#dedfd7` | Séparateurs discrets |
+| Arrière-plan | `#f7f4ed` | Chaleur visuelle et réduction de l’effet « tableau médical » |
+
+### Typographie
+
+- **Georgia** pour les titres et les chiffres clés : une voix éditoriale, humaine et posée.
+- **Inter / system-ui** pour l’interface : lisibilité, densité maîtrisée et performance.
+- Hiérarchie fluide avec `clamp()` pour conserver le rythme entre mobile et desktop.
+
+### Grammaire d’interface
+
+- Cartes aux angles doux et ombres très légères
+- Boutons primaires en vert profond
+- États privés et rôles présentés comme des badges explicites
+- Jours manquants visibles plutôt que graphiques trompeurs
+- Actions destructrices différenciées
+- Navigation et dashboard adaptés au mobile
+- Graphiques SVG accessibles sans dépendance tierce
+- Dialogues natifs, régions `role="status"` et alertes sémantiques
+
+Le projet n’affirme pas encore une conformité WCAG complète. Une revue clavier, lecteur d’écran, contrastes et zoom reste requise avant une mise en production publique.
+
+### Responsive
+
+Le CSS utilise des ruptures ciblées entre 1050 px et 430 px pour :
+
+- passer le journal de deux colonnes à une colonne ;
+- rendre le dashboard coach lisible sur téléphone ;
+- adapter les formulaires, galeries et graphiques ;
+- conserver des cibles tactiles utilisables ;
+- permettre le défilement horizontal contrôlé de la navigation.
+
+## Démarrage rapide
+
+### Prérequis
+
+- Docker Desktop avec WSL 2, ou Python 3.13
+- Node.js 24 pour les vérifications JavaScript
+- Un navigateur moderne
+- PostgreSQL 17 via Docker pour le parcours complet
+
+### 1. Cloner le dépôt
+
+```bash
+git clone <URL_DU_DEPOT>
+cd journal_sante_partage
+```
+
+### 2. Lancer PostgreSQL et l’API
+
+```bash
+docker compose up --build -d
+docker compose exec api alembic upgrade head
+```
+
+### 3. Servir la PWA
 
 ```bash
 python -m http.server 8080
 ```
 
-Ouvrir ensuite `http://localhost:8080`.
+Ouvrir :
 
-## Backend API
+- PWA : `http://localhost:8080`
+- API : `http://localhost:8000`
+- Swagger : `http://localhost:8000/docs`
+- Santé : `http://localhost:8000/health`
+- Disponibilité DB : `http://localhost:8000/ready`
 
-Créer l’environnement et installer les dépendances :
+En HTTP local, le frontend utilise automatiquement `http://localhost:8000`. En HTTPS, il utilise sa propre origine et doit être placé derrière un reverse proxy qui relaie `/v1`, `/health` et `/ready`.
+
+### Arrêter sans effacer les données
+
+```bash
+docker compose down
+```
+
+> [!CAUTION]
+> `docker compose down -v` supprime volontairement le volume PostgreSQL local et toutes ses données.
+
+## Exécution sans Docker
+
+Depuis PowerShell :
 
 ```powershell
 python -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r apps\api\requirements.txt
+.\.venv\Scripts\python.exe -m alembic -c apps\api\alembic.ini upgrade head
 .\.venv\Scripts\python.exe -m uvicorn app.main:app --app-dir apps\api --reload
 ```
 
-API : `http://localhost:8000`  
-Documentation : `http://localhost:8000/docs`
+Pour ce mode, créer un fichier privé `apps/api/.env`. Ne jamais committer ce fichier.
 
-Pour PostgreSQL, utiliser `docker compose up --build`.
+## Configuration
 
-La base alimentaire requiert un compte connecté. La recherche ne se déclenche qu’avec le bouton « Rechercher » afin de respecter les limites d’Open Food Facts. Configurez un `OPEN_FOOD_FACTS_USER_AGENT` comportant un véritable contact avant tout déploiement.
+### Variables principales
 
-L’agent distant est utilisé uniquement lorsque le compte et la synchronisation sont activés. Configurez `DEEPSEEK_API_KEY` côté serveur pour utiliser DeepSeek V4 Pro, ou `OPENAI_API_KEY` pour OpenAI ; une clé ne doit jamais être placée dans le frontend. DeepSeek est prioritaire lorsque les deux sont configurés. Sans clé, en cas de panne ou si la réponse ne respecte pas le schéma, l’API revient au parseur déterministe. L’agent ne crée pas directement d’entrée : il produit au plus huit propositions validées, puis le flux existant les enregistre avec son idempotence.
+| Variable | Obligatoire | Description |
+|---|---:|---|
+| `APP_ENV` | Production | `development`, `test` ou `production` |
+| `DATABASE_URL` | Production | URL SQLAlchemy PostgreSQL |
+| `TOKEN_SECRET` | Production | Secret aléatoire d’au moins 32 caractères |
+| `PUBLIC_WEB_URL` | Production | URL HTTPS publique du frontend |
+| `ALLOWED_ORIGINS` | Production | Origines HTTPS séparées par des virgules |
+| `ALLOWED_HOSTS` | Production | Hôtes explicites, jamais `*` |
+| `TRUSTED_PROXY_IPS` | Derrière proxy | Adresses exactes des reverse proxies |
+| `OPEN_FOOD_FACTS_USER_AGENT` | Déploiement | Contact réel pour l’usage de l’API publique |
+| `DEEPSEEK_API_KEY` | Non | Extraction distante et résumés contrôlés |
+| `OPENAI_API_KEY` | Non | Extraction distante alternative |
 
-Le résumé contrôlé utilise uniquement DeepSeek, et seulement après un clic explicite.
-Le serveur calcule d’abord des observations déterministes depuis les catégories
-autorisées. Seuls ces agrégats, les dates et les données manquantes sont transmis :
-aucun titre, texte source, note ou symptôme ne quitte l’API. Une réponse contenant
-une conclusion médicale, un nombre non fourni ou un format invalide est rejetée au
-profit du résumé local. Voir `docs/controlled-ai-summaries.md`.
+### OneDrive
 
-Les recettes sont synchronisées avec le compte. Leurs valeurs sont recalculées à partir des quantités de chaque ingrédient ; une valeur reste inconnue lorsqu’au moins un ingrédient ne fournit pas le nutriment correspondant.
+| Variable | Description |
+|---|---|
+| `ONEDRIVE_ENABLED` | Active explicitement le fournisseur |
+| `TOKEN_ENCRYPTION_KEY` | Clé AES-256 encodée en base64url |
+| `MICROSOFT_CLIENT_ID` | Identifiant de l’application Entra |
+| `MICROSOFT_CLIENT_SECRET` | Secret exclusivement serveur |
+| `MICROSOFT_TENANT_ID` | `common` ou tenant autorisé |
+| `MICROSOFT_REDIRECT_URI` | Callback HTTPS exact |
+| `MICROSOFT_SCOPES` | `offline_access Files.ReadWrite.AppFolder` |
 
-Les liens sécurisés utilisent un jeton affiché une seule fois et conservé uniquement sous forme hachée côté serveur. Le jeton reste dans le fragment `#share=` du navigateur afin de ne pas apparaître dans les journaux HTTP. Configurez `PUBLIC_WEB_URL` avec l’adresse HTTPS publique du frontend avant un test sur téléphone ou un déploiement.
+> [!WARNING]
+> Une clé API ou OAuth ne doit jamais apparaître dans le frontend, `.env.example`, Git, une capture d’écran ou une issue. Toute clé ayant été exposée doit être remplacée.
 
-Les invitations coach suivent le même principe avec le fragment `#invite=`.
-Le coach copie le lien affiché une seule fois et le transmet à l’élève. L’envoi
-automatique par e-mail sera ajouté lorsqu’un fournisseur de messagerie sera
-configuré ; aucune clé de messagerie n’est actuellement requise.
+## Comptes et rôles de développement
 
-Les photos de progression utilisent Microsoft Graph avec le scope minimal
-`Files.ReadWrite.AppFolder`. Les jetons OAuth restent chiffrés côté serveur et
-ne sont jamais remis au navigateur. La procédure Entra, les limites et le modèle
-d’autorisation sont détaillés dans `docs/onedrive-progress-photos.md`.
+L’inscription crée toujours un compte élève. Cette décision empêche un utilisateur de s’attribuer le rôle coach.
 
-Le scan caméra nécessite un contexte sécurisé : HTTPS en déploiement ou `localhost` en développement. L’API native `BarcodeDetector` est utilisée lorsqu’elle existe ; un moteur local ZBar/WebAssembly prend le relais lorsqu’il est compatible. Le scan reste à stabiliser sur Brave iOS ; voir `docs/known-issues.md`. La saisie du code reste toujours disponible.
+Pour promouvoir explicitement un compte local :
 
-Pour un essai temporaire sur téléphone, `tools/mobile_test_gateway.py` peut servir le frontend et relayer l’API sur une même origine. Il est destiné uniquement à un tunnel HTTPS éphémère et à des données factices.
+```bash
+docker compose exec api python -m app.manage_roles coach@example.com coach --confirm
+```
 
-## Mise en production
+Le parcours recommandé est ensuite :
 
-La configuration de production vérifie HTTPS, les hôtes autorisés et le remplacement
-du secret de signature avant le démarrage. L’API ajoute des en-têtes défensifs et
-limite les appels d’authentification, de partage public et d’agent IA. Suivre
-`docs/deployment-production.md` pour les migrations, le reverse proxy et les
-sauvegardes vérifiées.
+1. le coach crée une invitation pour l’adresse exacte de l’élève ;
+2. l’élève ouvre le lien avec le compte invité ;
+3. l’élève sélectionne les permissions ;
+4. l’API crée la relation dans une transaction ;
+5. chaque accès futur revérifie la relation et les permissions.
 
-## Limites
+## API
 
-- Le repli local est limité à quelques formulations ; la qualité du modèle distant dépend des évaluations et de la configuration
-- Le scan caméra n’est pas encore fonctionnel sur Brave iOS
-- La synchronisation chiffre le transport, mais pas encore les données applicatives de bout en bout
-- Les données Open Food Facts peuvent être incomplètes ou erronées
-- Aucun diagnostic ou conseil médical
+L’API de développement expose Swagger sur `/docs`. Une spécification versionnée est également disponible dans [`docs/api/openapi.yaml`](./docs/api/openapi.yaml).
 
-## À propos
+| Domaine | Capacités principales |
+|---|---|
+| Authentification | Inscription, connexion et token Bearer |
+| Profils | Compte courant, profil élève et profil coach |
+| Journal | Journées, entrées, statuts et synchronisation |
+| Partage | Liens temporaires, accès public filtré et révocation |
+| Nutrition | Recherche, code-barres, portions, favoris et recettes |
+| Coaching | Invitations, relations et permissions |
+| Rapports | Complétion, relecture, réouverture et notifications |
+| Objectifs | Objectifs, tâches, validations et commentaires |
+| Dashboard | Élèves liés, rapports et métriques autorisées |
+| Progression | Séries temporelles filtrées par permission |
+| Photos | OAuth, upload, galerie, image privée et suppression |
+| IA | Extraction structurée et résumés contrôlés |
 
-Clair est développé par Euloge Junior MABIALA. La version et cette signature
-sont également visibles dans les métadonnées et dans la page « À propos » de
-l’application.
+En production, `/docs`, `/redoc` et `/openapi.json` sont volontairement désactivés.
+
+## Tests et qualité
+
+### Frontend
+
+```bash
+node --check api-client.js
+node --check progress-photos.js
+node --check progress-charts.js
+node --check ai-summaries.js
+node --check barcode-polyfill-loader.js
+node --check barcode-scanner.js
+node --check app.js
+node --check service-worker.js
+
+node tests/core-smoke.mjs
+node tests/api-client-smoke.mjs
+node tests/barcode-polyfill-loader-smoke.mjs
+node tests/barcode-scanner-smoke.mjs
+node tests/dom-contract-smoke.mjs
+node tests/sync-smoke.mjs
+node tests/service-worker-smoke.mjs
+```
+
+### Backend Python
+
+```bash
+cd apps/api
+python -m pip install -r requirements-dev.txt
+ruff check app tests migrations
+python -m compileall -q app tests migrations
+pytest
+python -m pip_audit -r requirements.txt
+alembic upgrade head
+```
+
+### Docker
+
+```bash
+docker build -t clair-api:test apps/api
+docker compose up --build -d
+docker compose ps
+```
+
+La CI GitHub exécute le lint, les tests, la migration, l’audit des dépendances et la construction de l’image API. Elle ne doit recevoir ni donnée réelle ni secret de production.
+
+## Sécurité et confidentialité
+
+### Défenses actuellement implémentées
+
+| Surface | Mesure |
+|---|---|
+| Mots de passe | Dérivation PBKDF2 |
+| Sessions | Jetons signés, durée limitée, stockage navigateur en session |
+| Multi-utilisateur | Filtrage systématique par propriétaire |
+| Partages | Jeton aléatoire, hachage serveur, expiration et révocation |
+| Invitations | Liaison e-mail, consommation atomique et anti-rejeu |
+| Permissions | Désactivées par défaut, contrôlées par l’élève |
+| API | Pydantic strict, TrustedHost, CORS et rate limiting |
+| HTTP | `nosniff`, `DENY`, `no-referrer` et `no-store` |
+| Audit | Instantanés minimisés sans duplication du texte santé |
+| OneDrive | PKCE, state haché, jetons AES-GCM et App Folder |
+| Photos | Vérification MIME, suppression EXIF, taille et dimensions limitées |
+| IA | Données minimisées, sorties structurées et gardes médicales |
+| PWA | Cache limité aux ressources statiques |
+
+### Ce que Clair ne garantit pas encore
+
+- Chiffrement de bout en bout des données synchronisées
+- Chiffrement applicatif de `localStorage`
+- Protection contre une personne ayant accès à un appareil déjà déverrouillé
+- Certification HDS ou qualification de dispositif médical
+- Protection distribuée contre les abus avec plusieurs réplicas
+- Sauvegarde PostgreSQL automatisée et restauration production déjà éprouvée
+- Conformité WCAG formellement auditée
+
+Toute utilisation avec de vraies données de santé exige une analyse juridique, une revue de sécurité et une validation de l’hébergement adaptées au contexte réel.
+
+## Déploiement
+
+Le dépôt fonctionne actuellement en local avec Docker Compose. Aucun hébergement permanent n’est présenté comme déjà déployé.
+
+L’architecture recommandée pour la prochaine étape est :
+
+- une Azure Container App multiconteur ;
+- Caddy servant la PWA et relayant l’API sur la même origine ;
+- FastAPI dans le même replica ;
+- Neon PostgreSQL en région européenne ;
+- images immuables dans GHCR ;
+- déploiement GitHub Actions avec Azure OIDC ;
+- sauvegardes PostgreSQL chiffrées vers un Blob privé.
+
+Cette cible préserve Docker et le fonctionnement local-first tout en permettant au PC de développement de rester éteint. La création des ressources et les dépenses doivent rester soumises à une validation humaine.
+
+Consulter [`docs/deployment-production.md`](./docs/deployment-production.md) pour les exigences HTTPS, migrations, reverse proxy et contrôles de disponibilité.
+
+## Sauvegarde et rollback
+
+Les outils actuels `tools/backup_sqlite.py` et `tools/restore_sqlite.py` couvrent SQLite avec contrôle d’intégrité et manifeste SHA-256.
+
+Pour PostgreSQL, la cible de production doit ajouter :
+
+- un `pg_dump --format=custom` quotidien ;
+- un chiffrement avant transfert ;
+- un stockage objet privé ;
+- une rétention contrôlée ;
+- une sauvegarde avant chaque migration ;
+- un test de restauration dans une base isolée ;
+- des images Docker identifiées par SHA Git ;
+- une révision précédente conservée pour le rollback.
+
+Une sauvegarde non restaurée en test n’est pas considérée comme validée.
+
+## Limites connues
+
+- Le scan vidéo reste à stabiliser sur Brave iOS ; Safari est recommandé pour le prochain essai caméra.
+- La recherche manuelle et la saisie directe du code-barres restent disponibles.
+- Les données Open Food Facts peuvent être incomplètes ou incorrectes.
+- Les invitations sont copiables, mais aucun fournisseur d’e-mail transactionnel n’est configuré.
+- OneDrive nécessite une application Microsoft Entra et un consentement réel.
+- L’IA distante dépend de la clé, du quota et de la disponibilité du fournisseur.
+- Le rate limiter applicatif est local à un processus.
+- Le frontend et l’API ne possèdent pas encore leurs fichiers d’infrastructure de production.
+- Le projet ne fournit aucun diagnostic ou conseil médical.
+
+Le détail vivant des restrictions se trouve dans [`docs/known-issues.md`](./docs/known-issues.md).
+
+## Feuille de route
+
+- [x] Journal local-first et PWA hors ligne
+- [x] Comptes, PostgreSQL et synchronisation
+- [x] Partages temporaires et révocables
+- [x] Rôles et profils spécialisés
+- [x] Relations coach–élève à permissions fines
+- [x] Rapports, dashboard, objectifs et commentaires
+- [x] Open Food Facts, favoris et recettes
+- [x] OneDrive privé et file de photos hors ligne
+- [x] Graphiques de progression
+- [x] Résumés IA contrôlés
+- [ ] Stabilisation caméra Brave iOS
+- [ ] E-mail transactionnel pour les invitations
+- [ ] Infrastructure Azure Container Apps reproductible
+- [ ] Sauvegarde et restauration PostgreSQL automatisées
+- [ ] Audit d’accessibilité complet
+- [ ] Revue OWASP ASVS/AISVS
+- [ ] Qualification RGPD/HDS selon le contexte d’utilisation
+
+## Documentation
+
+### Produit et architecture
+
+- [Vision produit](./docs/product-vision.md)
+- [Périmètre MVP historique](./docs/mvp-scope.md)
+- [Contexte système](./docs/architecture/system-context.md)
+- [Modèle de données](./docs/architecture/data-model.md)
+- [Conteneurs cibles](./docs/architecture/container-diagram.md)
+- [Flux de l’agent](./docs/architecture/agent-flow.md)
+
+### Coach–élève
+
+- [Modèle coach–élève](./docs/coach-student-model.md)
+- [Rôles et profils](./docs/architecture/roles-and-profiles.md)
+- [Permissions](./docs/permissions.md)
+- [Dashboard coach](./docs/coach-dashboard.md)
+- [Cycle des rapports](./docs/report-lifecycle.md)
+- [Objectifs et commentaires](./docs/goals-comments.md)
+
+### Données et IA
+
+- [Photos OneDrive](./docs/onedrive-progress-photos.md)
+- [Graphiques de progression](./docs/progress-charts.md)
+- [Résumés IA contrôlés](./docs/controlled-ai-summaries.md)
+- [Contrat OpenAPI](./docs/api/openapi.yaml)
+
+### Sécurité et exploitation
+
+- [Contrôle d’accès](./docs/security/access-control.md)
+- [Modèle de menaces](./docs/security/threat-model.md)
+- [Classification des données](./docs/privacy/data-classification.md)
+- [Modèle de consentement](./docs/privacy/consent-model.md)
+- [Déploiement de production](./docs/deployment-production.md)
+- [Limites connues](./docs/known-issues.md)
+- [Politique de sécurité](./SECURITY.md)
+
+### Décisions d’architecture
+
+- [ADR-001 — PWA locale](./docs/adr/ADR-001-pwa-locale.md)
+- [ADR-002 — Calculs déterministes](./docs/adr/ADR-002-calculs-deterministes.md)
+- [ADR-003 — Privé par défaut](./docs/adr/ADR-003-prive-par-defaut.md)
+- [ADR-004 — PostgreSQL et API](./docs/adr/ADR-004-postgresql-api.md)
+- [ADR-005 — Authentification](./docs/adr/ADR-005-authentification.md)
+- [ADR-006 — Open Food Facts](./docs/adr/ADR-006-open-food-facts.md)
+- [ADR-007 — Liens de partage](./docs/adr/ADR-007-liens-partage.md)
+
+## Contribuer
+
+Lire [`CONTRIBUTING.md`](./CONTRIBUTING.md) avant toute modification.
+
+Les règles essentielles :
+
+1. ne jamais utiliser de données de santé réelles dans les tests ;
+2. ne jamais committer de secret ;
+3. préserver la confidentialité par défaut ;
+4. identifier explicitement toute estimation ;
+5. ajouter un test à chaque correction de parseur ou de permission ;
+6. documenter toute décision touchant au partage, à l’IA ou au stockage distant.
+
+## Licence et réutilisation
+
+Aucune licence publique n’est actuellement définie dans ce dépôt. L’absence de fichier `LICENSE` ne vaut pas autorisation de copie, redistribution ou exploitation commerciale.
+
+## Auteur
+
+<div align="center">
+  <p><strong>Clair est imaginé et développé par Euloge Junior MABIALA.</strong></p>
+  <p>Version 1.11.0 — Journal santé privé, local-first et contrôlé.</p>
+  <p><em>Observer. Comprendre. Partager seulement ce que l’on choisit.</em></p>
+</div>
