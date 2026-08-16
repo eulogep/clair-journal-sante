@@ -1,0 +1,86 @@
+name: Android APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "android/**"
+      - "tools/build-mobile.mjs"
+      - "package.json"
+      - "package-lock.json"
+      - "capacitor.config.json"
+      - "*.html"
+      - "*.css"
+      - "*.js"
+      - "*.svg"
+      - "*.webmanifest"
+      - "vendor/barcode/**"
+      - ".github/workflows/android-apk.yml"
+  pull_request:
+    paths:
+      - "android/**"
+      - "tools/build-mobile.mjs"
+      - "package.json"
+      - "package-lock.json"
+      - "capacitor.config.json"
+      - "*.html"
+      - "*.css"
+      - "*.js"
+      - "*.svg"
+      - "*.webmanifest"
+      - "vendor/barcode/**"
+      - ".github/workflows/android-apk.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  build-debug-apk:
+    name: Build debug APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Set up Java
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 21
+          cache: gradle
+
+      - name: Install JavaScript dependencies
+        run: npm ci --no-audit --no-fund
+
+      - name: Synchronize web assets with Android
+        run: npm run mobile:sync
+
+      - name: Test, lint and build APK
+        working-directory: android
+        run: |
+          chmod +x gradlew
+          ./gradlew --no-daemon testDebugUnitTest lintDebug assembleDebug
+
+      - name: Prepare downloadable artifact
+        run: |
+          mkdir -p build-artifacts
+          cp android/app/build/outputs/apk/debug/app-debug.apk build-artifacts/Clair-1.11.0-debug.apk
+          cd build-artifacts
+          sha256sum Clair-1.11.0-debug.apk > Clair-1.11.0-debug.apk.sha256
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v7
+        with:
+          name: Clair-Android-debug-${{ github.run_number }}
+          path: build-artifacts/
+          if-no-files-found: error
+          retention-days: 14

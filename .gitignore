@@ -11,5 +11,6 @@ htmlcov/
 .coverage
 dist/
 node_modules/
+www/
 backups/
 *.before-restore-*

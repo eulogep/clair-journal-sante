@@ -591,6 +591,24 @@ Cette cible préserve Docker et le fonctionnement local-first tout en permettant
 
 Consulter [`docs/deployment-production.md`](./docs/deployment-production.md) pour les exigences HTTPS, migrations, reverse proxy et contrôles de disponibilité.
 
+### Application Android (APK)
+
+Le client Android natif enveloppe la PWA avec Capacitor 8. Il conserve le fonctionnement local-first, l’import/export, les photos et le scan par caméra. Les comptes, la base alimentaire et les fonctions coach–élève nécessitent une API Clair accessible en HTTPS ; son adresse se renseigne dans la fenêtre de connexion, sans jamais saisir de clé fournisseur dans l’application.
+
+Chaque modification mobile sur `main` déclenche le workflow **Android APK**. L’artefact téléchargeable contient :
+
+- `Clair-1.11.0-debug.apk`, installable directement pour les essais privés ;
+- `Clair-1.11.0-debug.apk.sha256`, pour vérifier l’intégrité du fichier.
+
+Pour construire localement, installer Android Studio avec le SDK Android 36 et Java 21, puis exécuter :
+
+```powershell
+npm ci
+npm run android:debug
+```
+
+L’APK de test est signé avec la clé de débogage Android. Une publication Google Play demandera une clé de signature de production protégée, un App Bundle signé, une fiche de confidentialité et un compte Play Console ; ces éléments ne sont volontairement ni générés ni stockés dans le dépôt.
+
 ## Sauvegarde et rollback
 
 Les outils actuels `tools/backup_sqlite.py` et `tools/restore_sqlite.py` couvrent SQLite avec contrôle d’intégrité et manifeste SHA-256.
@@ -634,7 +652,9 @@ Le détail vivant des restrictions se trouve dans [`docs/known-issues.md`](./doc
 - [x] OneDrive privé et file de photos hors ligne
 - [x] Graphiques de progression
 - [x] Résumés IA contrôlés
+- [x] Application Android et génération automatisée d’un APK de test
 - [ ] Stabilisation caméra Brave iOS
+- [ ] Signature Android de production et publication Google Play
 - [ ] E-mail transactionnel pour les invitations
 - [ ] Infrastructure Azure Container Apps reproductible
 - [ ] Sauvegarde et restauration PostgreSQL automatisées
