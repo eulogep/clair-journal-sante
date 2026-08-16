@@ -1,7 +1,27 @@
 # Déploiement de production
 
-Cette procédure suppose un frontend et une API publiés derrière un reverse proxy TLS.
-Servir les deux sur la même origine est recommandé : le frontend HTTPS utilise alors
+## État actuellement déployé
+
+- PWA publique : [`clair-web.proudmoss-95f09691.francecentral.azurecontainerapps.io`](https://clair-web.proudmoss-95f09691.francecentral.azurecontainerapps.io)
+- API : [`clair-api.proudmoss-95f09691.francecentral.azurecontainerapps.io`](https://clair-api.proudmoss-95f09691.francecentral.azurecontainerapps.io/health)
+- Région applicative : Azure France Central
+- Base : Neon PostgreSQL 18, région AWS Europe Francfort
+- Images privées : Azure Container Registry
+- Mise à l’échelle : de 0 à 1 réplica pour chaque Container App
+
+`Dockerfile.web` produit un conteneur Caddy non privilégié. La configuration
+`deploy/web/Caddyfile` sert les fichiers de la PWA et relaie `/v1`, `/health` et
+`/ready` vers l’API. Le navigateur conserve ainsi une même origine HTTPS pour
+l’interface et les appels applicatifs.
+
+Le déploiement Azure existe, mais la création des ressources n’est pas encore
+automatisée comme infrastructure as code. Les commandes manuelles doivent donc
+rester documentées, contrôlées et accompagnées d’un plan de retour arrière.
+
+## Principes généraux
+
+Pour un autre hébergement, publier le frontend et l’API derrière un reverse proxy
+TLS et les servir sur la même origine. Le frontend HTTPS utilise alors
 automatiquement son origine pour joindre `/v1`.
 
 ## Préparation

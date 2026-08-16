@@ -19,6 +19,10 @@
   </p>
 
   <p>
+    <a href="https://clair-web.proudmoss-95f09691.francecentral.azurecontainerapps.io"><strong>Ouvrir Clair en ligne</strong></a>
+  </p>
+
+  <p>
     <a href="#pourquoi-clair">Vision</a> ·
     <a href="#fonctionnalités">Fonctionnalités</a> ·
     <a href="#architecture-technique">Architecture</a> ·
@@ -575,12 +579,15 @@ Toute utilisation avec de vraies données de santé exige une analyse juridique,
 
 ## Déploiement
 
-L’API Clair est déployée publiquement en HTTPS sur **Azure Container Apps**, dans la région France Central :
+La PWA et l’API Clair sont déployées publiquement en HTTPS sur **Azure Container Apps**, dans la région France Central :
 
-[`https://clair-api.proudmoss-95f09691.francecentral.azurecontainerapps.io`](https://clair-api.proudmoss-95f09691.francecentral.azurecontainerapps.io/health)
+- **Application :** [`clair-web.proudmoss-95f09691.francecentral.azurecontainerapps.io`](https://clair-web.proudmoss-95f09691.francecentral.azurecontainerapps.io)
+- **Santé de l’API :** [`clair-api.proudmoss-95f09691.francecentral.azurecontainerapps.io/health`](https://clair-api.proudmoss-95f09691.francecentral.azurecontainerapps.io/health)
 
 | Composant | Déploiement actuel |
 |---|---|
+| PWA | Caddy non privilégié dans Azure Container Apps, de 0 à 1 réplica |
+| Reverse proxy | `/v1`, `/health` et `/ready` relayés vers l’API sur la même origine |
 | API | FastAPI dans Azure Container Apps, de 0 à 1 réplica |
 | Image | Azure Container Registry, image immuable identifiée par SHA Git |
 | Base | Neon PostgreSQL 18, région AWS Europe Francfort |
@@ -589,9 +596,9 @@ L’API Clair est déployée publiquement en HTTPS sur **Azure Container Apps**,
 | Disponibilité | `/health` et `/ready` exposés ; documentation API désactivée en production |
 | Client Android | APK Capacitor connecté automatiquement à cette API HTTPS |
 
-Un test réel contrôlé a validé l’inscription, la connexion, l’appel à DeepSeek avec une phrase fictive, l’extraction de deux observations puis la suppression du compte temporaire. Le repli déterministe demeure disponible lorsque le fournisseur IA est indisponible.
+Deux tests réels contrôlés ont validé l’inscription, la connexion, l’appel à DeepSeek avec une phrase fictive, l’extraction de deux observations, la création et la résolution publique d’un lien de partage, puis la suppression des comptes temporaires. Le repli déterministe demeure disponible lorsque le fournisseur IA est indisponible.
 
-Le frontend PWA n’est pas encore hébergé comme site web public autonome. La distribution distante actuelle repose sur l’APK Android et l’API ; Docker Compose reste disponible pour le développement local.
+Le frontend applique une politique CSP restrictive, autorise la caméra uniquement pour sa propre origine et empêche la mise en cache du service worker. Docker Compose reste disponible pour le développement local.
 
 Consulter [`docs/deployment-production.md`](./docs/deployment-production.md) pour les exigences HTTPS, migrations, reverse proxy et contrôles de disponibilité.
 
@@ -666,6 +673,7 @@ Le détail vivant des restrictions se trouve dans [`docs/known-issues.md`](./doc
 - [x] Graphiques de progression
 - [x] Résumés IA contrôlés
 - [x] Application Android et génération automatisée d’un APK de test
+- [x] PWA publique HTTPS reliée à l’API de production
 - [ ] Stabilisation caméra Brave iOS
 - [ ] Signature Android de production et publication Google Play
 - [ ] E-mail transactionnel pour les invitations
