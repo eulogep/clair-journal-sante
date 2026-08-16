@@ -1,0 +1,19 @@
+FROM caddy:2.10.2-alpine
+
+COPY deploy/web/Caddyfile /etc/caddy/Caddyfile
+COPY index.html styles.css share.css mobile.css /srv/
+COPY api-client.js progress-photos.js progress-charts.js ai-summaries.js /srv/
+COPY barcode-polyfill-loader.js barcode-scanner.js app.js service-worker.js /srv/
+COPY manifest.webmanifest icon.svg /srv/
+COPY vendor/barcode/ /srv/vendor/barcode/
+
+RUN addgroup -g 10001 -S clair \
+    && adduser -u 10001 -S -D -H -G clair clair \
+    && chown -R clair:clair /srv /data /config \
+    && caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
+
+USER clair
+EXPOSE 8080
+
+HEALTHCHECK --interval=30s --timeout=5s --start-period=5s --retries=3 \
+    CMD wget -q -O /dev/null http://127.0.0.1:8080/ || exit 1

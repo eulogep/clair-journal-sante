@@ -19,6 +19,8 @@ jobs:
         run: node tests/core-smoke.mjs && node tests/api-client-smoke.mjs && node tests/barcode-polyfill-loader-smoke.mjs && node tests/barcode-scanner-smoke.mjs && node tests/dom-contract-smoke.mjs && node tests/sync-smoke.mjs
       - name: Build check
         run: test -f index.html && test -f manifest.webmanifest
+      - name: Web container build
+        run: docker build -f Dockerfile.web -t clair-web:test .
 
   api:
     runs-on: ubuntu-latest
