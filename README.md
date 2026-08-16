@@ -14,7 +14,7 @@
     <img alt="Version 1.11.1" src="https://img.shields.io/badge/version-1.11.1-1e493f?style=for-the-badge">
     <img alt="PWA local-first" src="https://img.shields.io/badge/PWA-local--first-e8f0e6?style=for-the-badge&labelColor=18322c&color=e8f0e6">
     <img alt="FastAPI" src="https://img.shields.io/badge/API-FastAPI-05998b?style=for-the-badge">
-    <img alt="PostgreSQL 17" src="https://img.shields.io/badge/PostgreSQL-17-336791?style=for-the-badge">
+    <img alt="PostgreSQL 18" src="https://img.shields.io/badge/PostgreSQL-18-336791?style=for-the-badge">
     <img alt="Confidentialité par défaut" src="https://img.shields.io/badge/confidentialité-par_défaut-5e8068?style=for-the-badge">
   </p>
 
@@ -56,7 +56,7 @@ peut devenir plusieurs observations distinctes, éditables et traçables. Les ca
 ## État du projet
 
 **Version applicative : 1.11.1**<br>
-**Statut : prototype avancé / préproduction**<br>
+**Statut : bêta privée — API de production opérationnelle**<br>
 **Langue principale : français**<br>
 **Développé par : Euloge Junior MABIALA**
 
@@ -80,7 +80,7 @@ Quelques chiffres sur le dépôt actuel :
 | Migrations Alembic | 10 |
 | Tests API Python | 46 |
 | Suites smoke JavaScript | 7 |
-| Base de production ciblée | PostgreSQL 17 |
+| Base de production | Neon PostgreSQL 18 — Francfort |
 | Bibliothèque UI frontend | Aucune |
 | Bibliothèque de graphiques | Aucune — SVG natif |
 | Scripts analytiques tiers | Aucun |
@@ -212,7 +212,7 @@ flowchart TB
     end
 
     subgraph Data["Données et services"]
-        DB[("PostgreSQL 17")]
+        DB[("PostgreSQL 17/18")]
         GRAPH["Microsoft Graph / OneDrive"]
         FOOD["Open Food Facts"]
         LLM["DeepSeek ou OpenAI"]
@@ -243,7 +243,7 @@ flowchart TB
 | API | FastAPI 0.139, Uvicorn, Pydantic | Contrats HTTP, validation et orchestration |
 | Domaine | Python 3.13 | Règles métier et calculs déterministes |
 | Persistance | SQLAlchemy 2, Alembic | Transactions, isolation et migrations |
-| Base | PostgreSQL 17 | Persistance partagée |
+| Base | PostgreSQL 17 en local, Neon PostgreSQL 18 en production | Persistance partagée |
 | Images | Pillow | Validation, orientation et recompression |
 | OAuth | Microsoft Graph, PKCE, AES-GCM | Photos dans le dossier OneDrive de l’utilisateur |
 | Tests | Pytest, HTTPX, scripts Node | API, migrations, contrats DOM et PWA |
@@ -575,30 +575,42 @@ Toute utilisation avec de vraies données de santé exige une analyse juridique,
 
 ## Déploiement
 
-Le dépôt fonctionne actuellement en local avec Docker Compose. Aucun hébergement permanent n’est présenté comme déjà déployé.
+L’API Clair est déployée publiquement en HTTPS sur **Azure Container Apps**, dans la région France Central :
 
-L’architecture recommandée pour la prochaine étape est :
+[`https://clair-api.proudmoss-95f09691.francecentral.azurecontainerapps.io`](https://clair-api.proudmoss-95f09691.francecentral.azurecontainerapps.io/health)
 
-- une Azure Container App multiconteur ;
-- Caddy servant la PWA et relayant l’API sur la même origine ;
-- FastAPI dans le même replica ;
-- Neon PostgreSQL en région européenne ;
-- images immuables dans GHCR ;
-- déploiement GitHub Actions avec Azure OIDC ;
-- sauvegardes PostgreSQL chiffrées vers un Blob privé.
+| Composant | Déploiement actuel |
+|---|---|
+| API | FastAPI dans Azure Container Apps, de 0 à 1 réplica |
+| Image | Azure Container Registry, image immuable identifiée par SHA Git |
+| Base | Neon PostgreSQL 18, région AWS Europe Francfort |
+| IA distante | DeepSeek, appelée exclusivement côté serveur |
+| Secrets | Références secrètes Azure et GitHub ; aucune clé dans le client |
+| Disponibilité | `/health` et `/ready` exposés ; documentation API désactivée en production |
+| Client Android | APK Capacitor connecté automatiquement à cette API HTTPS |
 
-Cette cible préserve Docker et le fonctionnement local-first tout en permettant au PC de développement de rester éteint. La création des ressources et les dépenses doivent rester soumises à une validation humaine.
+Un test réel contrôlé a validé l’inscription, la connexion, l’appel à DeepSeek avec une phrase fictive, l’extraction de deux observations puis la suppression du compte temporaire. Le repli déterministe demeure disponible lorsque le fournisseur IA est indisponible.
+
+Le frontend PWA n’est pas encore hébergé comme site web public autonome. La distribution distante actuelle repose sur l’APK Android et l’API ; Docker Compose reste disponible pour le développement local.
 
 Consulter [`docs/deployment-production.md`](./docs/deployment-production.md) pour les exigences HTTPS, migrations, reverse proxy et contrôles de disponibilité.
 
 ### Application Android (APK)
 
-Le client Android natif enveloppe la PWA avec Capacitor 8. Il conserve le fonctionnement local-first, l’import/export, les photos et le scan par caméra. Les comptes, la base alimentaire et les fonctions coach–élève nécessitent une API Clair accessible en HTTPS ; son adresse se renseigne dans la fenêtre de connexion, sans jamais saisir de clé fournisseur dans l’application.
+Le client Android natif enveloppe la PWA avec Capacitor 8. Il conserve le fonctionnement local-first, l’import/export, les photos et le scan par caméra. Depuis la version 1.11.1, l’API Azure de production est présélectionnée automatiquement. L’utilisateur peut toujours remplacer cette adresse dans la fenêtre de connexion, sans jamais saisir de clé fournisseur dans l’application.
 
-Chaque modification mobile sur `main` déclenche le workflow **Android APK**. L’artefact téléchargeable contient :
+Chaque modification mobile sur `main` déclenche le workflow **Android APK**. La [construction validée de la version 1.11.1](https://github.com/eulogep/clair-journal-sante/actions/runs/31972661176) contient :
 
 - `Clair-1.11.1-debug.apk`, installable directement pour les essais privés ;
 - `Clair-1.11.1-debug.apk.sha256`, pour vérifier l’intégrité du fichier.
+
+Empreinte vérifiée de l’APK 1.11.1 :
+
+```text
+SHA-256 ae7c434097d00f9e01aa3ce18189bca8bc138edb9487299a06f3b58f05590672
+```
+
+Pour un essai privé, télécharger l’artefact GitHub Actions, transférer l’APK sur le téléphone puis autoriser ponctuellement l’installation depuis cette source. L’accès au dépôt et à ses artefacts reste limité aux collaborateurs puisque le dépôt est privé.
 
 Pour construire localement, installer Android Studio avec le SDK Android 36 et Java 21, puis exécuter :
 
@@ -629,13 +641,14 @@ Une sauvegarde non restaurée en test n’est pas considérée comme validée.
 ## Limites connues
 
 - Le scan vidéo reste à stabiliser sur Brave iOS ; Safari est recommandé pour le prochain essai caméra.
+- Le scanner de l’APK Android est compilé, mais son accès caméra doit encore être confirmé sur un appareil physique.
 - La recherche manuelle et la saisie directe du code-barres restent disponibles.
 - Les données Open Food Facts peuvent être incomplètes ou incorrectes.
 - Les invitations sont copiables, mais aucun fournisseur d’e-mail transactionnel n’est configuré.
 - OneDrive nécessite une application Microsoft Entra et un consentement réel.
 - L’IA distante dépend de la clé, du quota et de la disponibilité du fournisseur.
 - Le rate limiter applicatif est local à un processus.
-- Le frontend et l’API ne possèdent pas encore leurs fichiers d’infrastructure de production.
+- Le déploiement Azure actuel fonctionne, mais son infrastructure n’est pas encore décrite comme code reproductible dans le dépôt.
 - Le projet ne fournit aucun diagnostic ou conseil médical.
 
 Le détail vivant des restrictions se trouve dans [`docs/known-issues.md`](./docs/known-issues.md).
