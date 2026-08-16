@@ -1,6 +1,6 @@
 {
   "name": "clair-journal-sante",
-  "version": "1.11.0",
+  "version": "1.11.1",
   "private": true,
   "description": "Application mobile Android du journal de santé privé Clair.",
   "scripts": {

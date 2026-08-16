@@ -1,7 +1,7 @@
 {
   "name": "Clair — Journal santé privé",
   "short_name": "Clair",
-  "version": "1.11.0",
+  "version": "1.11.1",
   "author": "Euloge Junior MABIALA",
   "start_url": "./",
   "scope": "./",

@@ -1,5 +1,12 @@
 # Journal des modifications
 
+## 1.11.1 — 2026-08-16
+
+- Connexion automatique de l’application Android à l’API Clair de production en HTTPS
+- Adresse du serveur visible et toujours modifiable depuis l’écran de connexion
+- Test automatisé du serveur Azure sélectionné par défaut sur la plateforme native
+- Invalidation du cache web et nouvel artefact Android versionné
+
 ## 1.11.0 — 2026-07-28
 
 - Résumés descriptifs quotidiens, hebdomadaires et mensuels générés à la demande
