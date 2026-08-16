@@ -18,6 +18,7 @@ assert.ok(html.indexOf('src="barcode-polyfill-loader.js"') < html.indexOf('src="
 assert.ok(html.indexOf('src="barcode-scanner.js"') < html.indexOf('src="app.js"'));
 assert.ok(worker.includes('"./barcode-polyfill-loader.js"'));
 assert.ok(worker.includes('"./barcode-scanner.js"'));
+assert.ok(worker.includes('"./mobile.css"'));
 assert.ok(worker.includes('"./vendor/barcode/zbar.wasm"'));
 assert.ok(html.includes('id="barcodeVideo"'));
 assert.ok(html.includes('id="startScannerBtn"'));
