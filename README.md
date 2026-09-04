@@ -687,6 +687,7 @@ Le détail vivant des restrictions se trouve dans [`docs/known-issues.md`](./doc
 
 ### Produit et architecture
 
+- [Passation Windows → Mac et prompt de reprise](./docs/MAC_MIGRATION_HANDOFF.md)
 - [Vision produit](./docs/product-vision.md)
 - [Périmètre MVP historique](./docs/mvp-scope.md)
 - [Contexte système](./docs/architecture/system-context.md)
