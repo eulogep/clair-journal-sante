@@ -3107,7 +3107,7 @@ def test_account_deletion_requires_password_or_recent_login(client, monkeypatch)
 
     token = register(client, "careful@example.com")
     wrong = client.request(
-        "DELETE", "/v1/account", headers=headers(token), json={"password": "not-it"}
+        "DELETE", "/v1/account", headers=headers(token), json={"password": PASSWORD[::-1]}
     )
     assert wrong.status_code == 403
     assert client.get("/v1/me", headers=headers(token)).status_code == 200
