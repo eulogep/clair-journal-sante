@@ -47,9 +47,13 @@ jobs:
       - name: Database migration check
         env:
           APP_ENV: test
-          DATABASE_URL: "sqlite://"
+          DATABASE_URL: "sqlite:///./ci-migrations.db"
           TOKEN_SECRET: "ci-migration-secret-long-enough-123"
-        run: alembic upgrade head
+        run: |
+          alembic upgrade head
+          alembic check
+          alembic downgrade base
+          alembic upgrade head
       - name: Dependency audit
         run: pip-audit -r requirements.txt
       - name: Secret detection
