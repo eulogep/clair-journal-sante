@@ -411,6 +411,7 @@ async function syncAll({silent=false}={}){
     localStorage.setItem(SYNC_KEY,"yes");lastSyncMessage="À jour";lastSyncError=false;render();if(!silent)toast("Journal synchronisé");
   }catch(error){
     if(error.message===SYNC_ABORTED){syncQueued=false;lastSyncMessage="Synchronisation interrompue : les données locales ont été remplacées";lastSyncError=false}
+    else if(error.status===401){syncQueued=false}// message « session expirée » déjà affiché par l'événement dédié
     else{lastSyncMessage=error.message==="API_INDISPONIBLE"?"API indisponible — données conservées localement":error.message;lastSyncError=true;if(!silent)toast("Synchronisation reportée, aucune donnée locale perdue")}
   }finally{
     syncInFlight=false;updateAccountUi();

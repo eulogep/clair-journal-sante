@@ -197,4 +197,23 @@ function createHarness(initialStore, api) {
   assert.equal(stored.pendingDeletes.length, 1, "la suppression reste en attente");
 }
 
+// 7. Un 401 (session expirée) ne remplace pas le message dédié par l'erreur brute du serveur.
+{
+  let harness;
+  harness = createHarness(
+    { days: {} },
+    () => ({
+      async listDays() {
+        vm.runInContext('lastSyncMessage="Session expirée — reconnecte-toi";lastSyncError=true', harness.context);
+        const error = new Error("Jeton invalide ou expiré");
+        error.status = 401;
+        throw error;
+      }
+    })
+  );
+  await harness.context.syncAllForTest({ silent: true });
+  assert.equal(vm.runInContext("lastSyncMessage", harness.context), "Session expirée — reconnecte-toi");
+  assert.equal(harness.scheduled.length, 0, "aucune nouvelle tentative n'est planifiée sans session");
+}
+
 console.log("Sync concurrency smoke tests passed.");
