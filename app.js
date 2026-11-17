@@ -59,7 +59,7 @@ function updateAccountUi(){
 async function loadAccountContext(){
   if(!ClairApi.isAuthenticated()){accountContext=null;updateAccountUi();return null}
   try{accountContext=await ClairApi.me();updateAccountUi();loadConnections();loadNotifications();if(accountContext.role==="student")loadStudentComments();if(INVITATION_TOKEN)handleInvitationLink();return accountContext}
-  catch(error){accountContext=null;if(error.status===401)ClairApi.logout();updateAccountUi();return null}
+  catch{accountContext=null;updateAccountUi();return null}
 }
 const listFromInput=id=>$(id).value.split(",").map(item=>item.trim()).filter(Boolean);
 const optionalNumber=id=>$(id).value===""?null:Number($(id).value);
@@ -943,6 +943,7 @@ async function authenticate(mode){
 $("entryDate").value=today();$("goalStartDate").value=today();$("goalTargetDate").value=shiftDate(today(),7);$("analyzeBtn").onclick=add;$("naturalEntry").onkeydown=e=>{if((e.ctrlKey||e.metaKey)&&e.key==="Enter")add()};document.querySelectorAll("[data-prompt]").forEach(b=>b.onclick=()=>{$("naturalEntry").value=b.dataset.prompt;$("naturalEntry").focus()});$("previousDay").onclick=()=>{move(-1);loadStudentComments()};$("nextDay").onclick=()=>{move(1);loadStudentComments()};$("entryDate").onchange=()=>{render();loadStudentComments()};document.querySelectorAll(".nav-link").forEach(b=>b.onclick=()=>nav(b.dataset.view));
 $("toggleDayStatus").onclick=toggleDay;$("closeEdit").onclick=()=>$("editDialog").close();$("cancelEdit").onclick=()=>$("editDialog").close();$("saveEdit").onclick=saveEdit;
 $("accountBtn").onclick=()=>{if(ClairApi.isAuthenticated()){nav("privacy");toast("Compte connecté. Les réglages sont dans Confidentialité.")}else $("authDialog").showModal()};
+window.addEventListener("clair:session-expired",()=>{accountContext=null;lastSyncMessage="Session expirée — reconnecte-toi pour reprendre la synchronisation. Les données locales sont conservées.";lastSyncError=true;updateAccountUi();$("authEmail").value=ClairApi.email();toast("Session expirée : reconnecte-toi pour synchroniser")});
 $("apiServerUrl").value=ClairApi.configuredBaseUrl()||ClairApi.baseUrl();$("closeAuth").onclick=()=>$("authDialog").close();$("loginBtn").onclick=()=>authenticate("login");$("registerBtn").onclick=()=>authenticate("register");
 $("manageProfileBtn").onclick=openProfile;$("closeProfile").onclick=()=>$("profileDialog").close();$("cancelProfile").onclick=()=>$("profileDialog").close();$("saveProfile").onclick=saveProfile;
 $("aboutBtn").onclick=()=>$("aboutDialog").showModal();$("closeAbout").onclick=()=>$("aboutDialog").close();
