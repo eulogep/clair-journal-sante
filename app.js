@@ -9,7 +9,7 @@ const foods=[
 ];
 const info={food:["Alimentation","◒"],activity:["Activité","↗"],sleep:["Sommeil","☾"],weight:["Mesure","◇"],wellbeing:["Bien-être","✦"],hydration:["Hydratation","≈"],digestion:["Digestion privée","◌"],symptom:["Symptôme privé","!"],note:["Note","·"]};
 const coachPermissionLabels={can_view_nutrition:"Nutrition et repas",can_view_activity:"Activité",can_view_hydration:"Hydratation",can_view_sleep:"Sommeil",can_view_weight:"Poids",can_view_wellbeing:"Bien-être",can_view_digestion:"Digestion",can_view_symptoms:"Symptômes déclarés",can_view_notes:"Notes",can_view_progress_photos:"Photos de progression",can_comment:"Commentaires",can_assign_goals:"Objectifs"};
-let deferredPrompt,editingId=null,syncInFlight=false,syncTimer=null,lastSyncMessage="",lastSyncError=false,selectedProduct=null,barcodeScanner=null,favoriteProducts=[],savedRecipes=[],recipeIngredients=[],selectedRecipe=null,addInFlight=false,sharedLinks=[],accountContext=null,invitationLoading=false,activeInvitationToken=INVITATION_TOKEN,selectedCoachReport=null;
+let deferredPrompt,editingId=null,syncInFlight=false,syncQueued=false,syncTimer=null,lastSyncMessage="",lastSyncError=false,selectedProduct=null,barcodeScanner=null,favoriteProducts=[],savedRecipes=[],recipeIngredients=[],selectedRecipe=null,addInFlight=false,sharedLinks=[],accountContext=null,invitationLoading=false,activeInvitationToken=INVITATION_TOKEN,selectedCoachReport=null;
 const today=()=>{let d=new Date();return new Date(d-d.getTimezoneOffset()*6e4).toISOString().slice(0,10)};
 function shiftDate(dayKey,delta){const d=new Date(`${dayKey}T12:00:00`);d.setDate(d.getDate()+delta);return d.toISOString().slice(0,10)}
 function resolveDate(text,baseDate){
@@ -334,56 +334,92 @@ function remoteEntry(entry){
 async function reopenRemoteReport(dayDate){
   try{return await ClairApi.reopenReport(dayDate)}catch(error){if(error.status!==404)throw error;return null}
 }
-async function syncAll({silent=false}={}){
-  if(syncInFlight||!ClairApi.isAuthenticated())return;
-  syncInFlight=true;lastSyncMessage="Synchronisation en cours…";lastSyncError=false;updateAccountUi();
-  const store=get();store.pendingDeletes||=[];
-  if(store.syncAccountEmail&&store.syncAccountEmail!==ClairApi.email())detachRemoteMappings(store);
-  try{
-    const remainingDeletes=[];
-    for(const pending of store.pendingDeletes){
-      const remoteId=typeof pending==="string"?pending:pending.remoteId;
-      try{if(pending.date)await reopenRemoteReport(pending.date);await ClairApi.deleteEntry(remoteId)}catch(error){if(error.status!==404)remainingDeletes.push(pending)}
+// La synchronisation ne réécrit jamais un instantané : chaque résultat réseau est
+// appliqué à l'état local le plus récent (lecture, modification et écriture sans
+// attente intermédiaire). Les saisies faites pendant un appel lent sont donc conservées.
+const SYNC_ABORTED="SYNC_ABORTED";
+const pendingRemoteId=pending=>typeof pending==="string"?pending:pending?.remoteId;
+const entryFingerprint=entry=>JSON.stringify([entry.category,entry.title,entry.source,entry.values||{},Boolean(entry.estimated),entry.confidence??null,entry.updatedAt||null]);
+const findLocalEntry=(store,dayDate,entryId)=>store.days?.[dayDate]?.entries?.find(item=>item.id===entryId);
+function syncCommitter(){
+  const hadStore=localStorage.getItem(KEY)!==null,generation=get().generation||null;
+  return mutate=>{
+    // Données locales effacées ou remplacées (import) pendant la synchro : on n'y touche plus.
+    if(hadStore&&localStorage.getItem(KEY)===null)throw new Error(SYNC_ABORTED);
+    const store=get();if((store.generation||null)!==generation)throw new Error(SYNC_ABORTED);
+    store.pendingDeletes||=[];const result=mutate(store);save(store);return result;
+  };
+}
+function mergeRemoteDays(store,remoteDays,pushedStatuses){
+  const pendingIds=new Set(store.pendingDeletes.map(pendingRemoteId));
+  for(const remoteDay of remoteDays){
+    store.days[remoteDay.date]||={date:remoteDay.date,timezone:remoteDay.timezone,status:remoteDay.status,entries:[],createdAt:remoteDay.created_at};
+    const localDay=store.days[remoteDay.date];localDay.entries||=[];
+    const remoteEntries=remoteDay.entries.filter(entry=>!pendingIds.has(entry.id));
+    const remoteIds=new Set(remoteEntries.map(entry=>entry.id));
+    localDay.entries=localDay.entries.filter(local=>!local.remoteId||local.syncState==="dirty"||remoteIds.has(local.remoteId));
+    for(const entry of remoteEntries){
+      const local=localDay.entries.find(item=>item.remoteId===entry.id||item.id===entry.id);
+      if(!local)localDay.entries.push(remoteEntry(entry));
+      else if(local.syncState!=="dirty"&&local.syncState!=="new"&&new Date(entry.updated_at).getTime()>new Date(local.updatedAt||local.createdAt||0).getTime()){
+        const fresh=remoteEntry(entry),localId=local.id;Object.assign(local,fresh,{id:localId});
+      }
     }
-    store.pendingDeletes=remainingDeletes;
-    for(const [dayDate,day] of Object.entries(store.days)){
-      day.status=normalizeReportStatus(day.status);
+    const changedDuringSync=remoteDay.date in pushedStatuses&&normalizeReportStatus(localDay.status)!==pushedStatuses[remoteDay.date];
+    if(!changedDuringSync)localDay.status=normalizeReportStatus(remoteDay.status);
+    localDay.completedAt=remoteDay.completed_at;localDay.reviewedAt=remoteDay.reviewed_at;localDay.reviewedBy=remoteDay.reviewed_by;localDay.reopenedAt=remoteDay.reopened_at;localDay.updatedAt=remoteDay.updated_at;
+  }
+}
+async function syncAll({silent=false}={}){
+  if(!ClairApi.isAuthenticated())return;
+  if(syncInFlight){syncQueued=true;return}
+  syncInFlight=true;syncQueued=false;lastSyncMessage="Synchronisation en cours…";lastSyncError=false;updateAccountUi();
+  const commit=syncCommitter();
+  try{
+    commit(store=>{if(store.syncAccountEmail&&store.syncAccountEmail!==ClairApi.email())detachRemoteMappings(store)});
+    for(const pending of [...(get().pendingDeletes||[])]){
+      const remoteId=pendingRemoteId(pending);let done=false;
+      try{if(pending.date)await reopenRemoteReport(pending.date);await ClairApi.deleteEntry(remoteId);done=true}catch(error){if(error.status===404)done=true}
+      if(done)commit(store=>{store.pendingDeletes=store.pendingDeletes.filter(item=>pendingRemoteId(item)!==remoteId)});
+    }
+    const snapshot=get(),pushedStatuses={};
+    for(const [dayDate,day] of Object.entries(snapshot.days||{})){
+      const status=normalizeReportStatus(day.status);pushedStatuses[dayDate]=status;
       const hasLocalChanges=(day.entries||[]).some(entry=>!entry.remoteId||entry.syncState==="dirty");
       if(hasLocalChanges)await reopenRemoteReport(dayDate);
       for(const entry of day.entries||[]){
+        const pushed=entryFingerprint(entry);
         if(!entry.remoteId){
-          const created=await ClairApi.createEntry(entry,dayDate,`local-${entry.id}-${dayDate}`.slice(0,200));entry.remoteId=created.id;entry.syncState="synced";
+          const created=await ClairApi.createEntry(entry,dayDate,`local-${entry.id}-${dayDate}`.slice(0,200));
+          commit(store=>{
+            const local=findLocalEntry(store,dayDate,entry.id);
+            if(!local){store.pendingDeletes.push({remoteId:created.id,date:dayDate});return}
+            local.remoteId=created.id;local.syncState=entryFingerprint(local)===pushed?"synced":"dirty";
+          });
         }else if(entry.syncState==="dirty"){
-          await ClairApi.updateEntry(entry.remoteId,entry);entry.syncState="synced";
+          await ClairApi.updateEntry(entry.remoteId,entry);
+          commit(store=>{const local=findLocalEntry(store,dayDate,entry.id);if(local?.remoteId===entry.remoteId&&entryFingerprint(local)===pushed)local.syncState="synced"});
         }
       }
-      if(day.status==="completed"){
+      if(status==="completed"){
         if(!day.entries?.length)await ClairApi.setDayStatus(dayDate,"draft");
         await ClairApi.completeReport(dayDate);
-      }else if(day.status==="reopened")await reopenRemoteReport(dayDate);
+      }else if(status==="reopened")await reopenRemoteReport(dayDate);
     }
     const remoteDays=await ClairApi.listDays(100);
-    for(const remoteDay of remoteDays){
-      store.days[remoteDay.date]||={date:remoteDay.date,timezone:remoteDay.timezone,status:remoteDay.status,entries:[],createdAt:remoteDay.created_at};
-      const localDay=store.days[remoteDay.date];
-      const remoteIds=new Set(remoteDay.entries.map(entry=>entry.id));
-      localDay.entries=localDay.entries.filter(local=>!local.remoteId||local.syncState==="dirty"||remoteIds.has(local.remoteId));
-      for(const entry of remoteDay.entries){
-        const local=localDay.entries.find(item=>item.remoteId===entry.id||item.id===entry.id);
-        if(!local)localDay.entries.push(remoteEntry(entry));
-        else if(local.syncState!=="dirty"&&local.syncState!=="new"&&new Date(entry.updated_at).getTime()>new Date(local.updatedAt||local.createdAt||0).getTime()){
-          const fresh=remoteEntry(entry),localId=local.id;Object.assign(local,fresh,{id:localId});
-        }
-      }
-      localDay.status=normalizeReportStatus(remoteDay.status);localDay.completedAt=remoteDay.completed_at;localDay.reviewedAt=remoteDay.reviewed_at;localDay.reviewedBy=remoteDay.reviewed_by;localDay.reopenedAt=remoteDay.reopened_at;localDay.updatedAt=remoteDay.updated_at;
-    }
-    store.syncAccountEmail=ClairApi.email();save(store);localStorage.setItem(SYNC_KEY,"yes");lastSyncMessage="À jour";lastSyncError=false;render();if(!silent)toast("Journal synchronisé");
+    commit(store=>{mergeRemoteDays(store,remoteDays,pushedStatuses);store.syncAccountEmail=ClairApi.email()});
+    localStorage.setItem(SYNC_KEY,"yes");lastSyncMessage="À jour";lastSyncError=false;render();if(!silent)toast("Journal synchronisé");
   }catch(error){
-    save(store);lastSyncMessage=error.message==="API_INDISPONIBLE"?"API indisponible — données conservées localement":error.message;lastSyncError=true;if(!silent)toast("Synchronisation reportée, aucune donnée locale perdue");
-  }finally{syncInFlight=false;updateAccountUi()}
+    if(error.message===SYNC_ABORTED){syncQueued=false;lastSyncMessage="Synchronisation interrompue : les données locales ont été remplacées";lastSyncError=false}
+    else{lastSyncMessage=error.message==="API_INDISPONIBLE"?"API indisponible — données conservées localement":error.message;lastSyncError=true;if(!silent)toast("Synchronisation reportée, aucune donnée locale perdue")}
+  }finally{
+    syncInFlight=false;updateAccountUi();
+    if(syncQueued){syncQueued=false;maybeSync()}
+  }
 }
 function maybeSync(){
   if(!syncEnabled()||!ClairApi.isAuthenticated())return;
+  if(syncInFlight){syncQueued=true;return}
   clearTimeout(syncTimer);syncTimer=setTimeout(()=>syncAll({silent:true}),400);
 }
 function requestKey(text,dayKey){return`${dayKey}:${text.toLowerCase().trim().replace(/\s+/g," ")}`}
@@ -411,7 +447,7 @@ function validateImport(payload){
     const reportStatus=normalizeReportStatus(day.status);
     days[dayKey]={date:dayKey,timezone:"Europe/Paris",status:["draft","completed","reviewed","reopened"].includes(reportStatus)?reportStatus:"draft",entries,createdAt:day.createdAt?String(day.createdAt):undefined,updatedAt:day.updatedAt?String(day.updatedAt):undefined};
   }
-  return{days,audit:[]};
+  return{days,audit:[],generation:id()};
 }
 function safetyMessage(text){
   const value=text.toLowerCase();
@@ -550,7 +586,7 @@ function toggleDay(){
 async function add(){
   const text=$("naturalEntry").value.trim();if(!text)return;
   if(addInFlight)return;
-  const s=get(),isNewDay=/^\s*nouveau jour\b/i.test(text);
+  let s=get();const isNewDay=/^\s*nouveau jour\b/i.test(text);
   if(isNewDay){
     const previous=date(),target=previous===today()?shiftDate(previous,1):today(),remaining=text.replace(/^\s*nouveau jour\s*[:;,.-]?\s*/i,"").trim();
     s.days[previous]||={date:previous,timezone:"Europe/Paris",status:"draft",entries:[],createdAt:new Date().toISOString()};s.days[previous].status="completed";s.days[previous].updatedAt=new Date().toISOString();
@@ -558,7 +594,7 @@ async function add(){
     if(!remaining){$("naturalEntry").value="";render();toast(`Nouvelle fiche ouverte pour le ${new Date(`${target}T12:00:00`).toLocaleDateString("fr-FR",{day:"numeric",month:"long"})}`);return}
     $("naturalEntry").value=remaining;return add();
   }
-  const key=requestKey(text,date());
+  const baseDate=date(),key=requestKey(text,baseDate);
   if(isDuplicate(s,key)){$("parserNotice").textContent="Cette saisie vient déjà d’être enregistrée. Aucun doublon n’a été créé.";return}
   const result=command(text,s,date());
   if(result){
@@ -570,7 +606,7 @@ async function add(){
   if(ClairApi.isAuthenticated()&&syncEnabled()){
     addInFlight=true;$("analyzeBtn").disabled=true;$("parserNotice").textContent="Analyse sécurisée en cours…";
     try{
-      const result=await ClairApi.extractJournal(text,date());
+      const result=await ClairApi.extractJournal(text,baseDate);
       parsed={
         entries:result.entries.map(item=>({
           ...make(item.category,item.title,item.source,item.values||{}),
@@ -585,11 +621,14 @@ async function add(){
     }finally{
       addInFlight=false;$("analyzeBtn").disabled=false;
     }
+    // L'analyse distante peut durer plusieurs secondes : on repart de l'état local actuel
+    // pour ne pas écraser une synchronisation ou une modification survenue entre-temps.
+    s=get();
   }
-  const targetDate=resolveDate(text,date()),targetKey=requestKey(text,targetDate);
+  const targetDate=resolveDate(text,baseDate),targetKey=requestKey(text,targetDate);
   if(targetKey!==key&&isDuplicate(s,targetKey)){$("parserNotice").textContent="Cette saisie vient déjà d’être enregistrée pour hier. Aucun doublon n’a été créé.";return}
   s.days[targetDate]||={date:targetDate,status:"draft",timezone:"Europe/Paris",entries:[],createdAt:new Date().toISOString()};s.days[targetDate].entries.push(...parsed.entries);parsed.entries.forEach(entry=>audit(s,"create",entry));s.days[targetDate].updatedAt=new Date().toISOString();rememberRequest(s,targetKey);save(s);$("naturalEntry").value="";
-  const dateNote=targetDate!==date()?` Enregistré au ${new Date(`${targetDate}T12:00:00`).toLocaleDateString("fr-FR",{day:"numeric",month:"long"})}.`:"";
+  const dateNote=targetDate!==baseDate?` Enregistré au ${new Date(`${targetDate}T12:00:00`).toLocaleDateString("fr-FR",{day:"numeric",month:"long"})}.`:"";
   const providerNote=agentProvider?` Analyse : ${agentProvider}.`:"";
   $("parserNotice").textContent=(parsed.uncertain.length?`À confirmer : ${parsed.uncertain.join(" · ")}.`:"")+dateNote+providerNote;
   $("healthWarning").textContent=warning;$("healthWarning").classList.toggle("hidden",!warning);render();maybeSync();toast(`${parsed.entries.length} ajout${parsed.entries.length>1?"s":""} enregistré${parsed.entries.length>1?"s":""}`)
