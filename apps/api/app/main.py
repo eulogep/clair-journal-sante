@@ -1,9 +1,20 @@
 import secrets
+import time
 from contextlib import asynccontextmanager
 from datetime import date, timedelta
 from typing import Annotated
 
-from fastapi import Depends, FastAPI, Header, HTTPException, Query, Response, status
+from fastapi import (
+    Body,
+    Depends,
+    FastAPI,
+    Header,
+    HTTPException,
+    Query,
+    Request,
+    Response,
+    status,
+)
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import select, text
 from sqlalchemy.exc import IntegrityError
@@ -48,6 +59,7 @@ from .reports import (
     router as reports_router,
 )
 from .schemas import (
+    AccountDeleteRequest,
     AgentExtractRequest,
     AgentExtractResponse,
     DayResponse,
@@ -504,8 +516,32 @@ def delete_entry(entry_id: str, db: DbSession, user: CurrentUser) -> Response:
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
+RECENT_LOGIN_SECONDS = 300
+
+
 @app.delete("/v1/account", status_code=status.HTTP_204_NO_CONTENT)
-def delete_account(db: DbSession, user: CurrentUser) -> Response:
+def delete_account(
+    request: Request,
+    db: DbSession,
+    user: CurrentUser,
+    payload: Annotated[AccountDeleteRequest | None, Body()] = None,
+) -> Response:
+    # Suppression irréversible : un jeton seul (éventuellement volé) ne suffit pas.
+    # Le mot de passe est exigé ; à défaut (anciens clients sans corps de requête),
+    # une connexion de moins de cinq minutes fait office de réauthentification.
+    if payload is not None:
+        if not verify_password(payload.password, user.password_hash):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Mot de passe incorrect",
+            )
+    else:
+        issued_at_ms = getattr(request.state, "token_issued_at_ms", 0)
+        if time.time() * 1000 - issued_at_ms > RECENT_LOGIN_SECONDS * 1000:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Pour supprimer le compte, reconnecte-toi puis réessaie",
+            )
     db.delete(user)
     db.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)

@@ -3100,3 +3100,30 @@ def test_tokens_issued_before_the_upgrade_remain_valid_until_a_password_change(c
         json={"current_password": PASSWORD, "new_password": "a-brand-new-passphrase"},
     ).status_code == 200
     assert client.get("/v1/me", headers=headers(legacy)).status_code == 401
+
+
+def test_account_deletion_requires_password_or_recent_login(client, monkeypatch):
+    from app import main as main_module
+
+    token = register(client, "careful@example.com")
+    wrong = client.request(
+        "DELETE", "/v1/account", headers=headers(token), json={"password": "not-it"}
+    )
+    assert wrong.status_code == 403
+    assert client.get("/v1/me", headers=headers(token)).status_code == 200
+
+    # Ancien client sans corps, session trop ancienne : refus explicite, rien n'est supprimé.
+    monkeypatch.setattr(main_module, "RECENT_LOGIN_SECONDS", -1)
+    stale = client.delete("/v1/account", headers=headers(token))
+    assert stale.status_code == 403
+    assert "reconnecte-toi" in stale.json()["detail"]
+    assert client.get("/v1/me", headers=headers(token)).status_code == 200
+
+    confirmed = client.request(
+        "DELETE", "/v1/account", headers=headers(token), json={"password": PASSWORD}
+    )
+    assert confirmed.status_code == 204
+    assert client.get("/v1/me", headers=headers(token)).status_code == 401
+    assert client.post(
+        "/v1/auth/token", json={"email": "careful@example.com", "password": PASSWORD}
+    ).status_code == 401

@@ -411,6 +411,8 @@
         body: JSON.stringify({ grams })
       });
     },
-    async deleteAccount() { return request("/v1/account", { method: "DELETE" }); }
+    async deleteAccount(password) {
+      return request("/v1/account", { method: "DELETE", body: JSON.stringify({ password }) });
+    }
   };
 })();

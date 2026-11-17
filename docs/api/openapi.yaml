@@ -364,8 +364,15 @@ paths:
     delete:
       security: [{ bearerAuth: [] }]
       summary: Supprimer le compte et ses données
+      description: >-
+        Réauthentification obligatoire. Corps recommandé `{password}`. Sans corps
+        (clients antérieurs à 1.12), la suppression n’est acceptée qu’avec un jeton
+        émis depuis moins de cinq minutes. Soumis à la limite de débit des routes
+        d’authentification.
       responses:
         "204": { description: Compte supprimé }
+        "403": { description: Mot de passe incorrect ou connexion trop ancienne ; rien n’est supprimé }
+        "429": { description: Trop de tentatives }
   /v1/cloud/onedrive/status:
     get:
       security: [{ bearerAuth: [] }]

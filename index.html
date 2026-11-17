@@ -363,6 +363,15 @@
     <p id="passwordError" class="notice" role="alert"></p>
     <div class="dialog-actions"><button id="cancelPassword" class="button outline">Annuler</button><button id="savePassword" class="button primary">Mettre à jour</button></div>
   </dialog>
+  <dialog id="deleteAccountDialog" class="auth-dialog" aria-labelledby="deleteAccountTitle">
+    <button id="closeDeleteAccount" class="dialog-close" aria-label="Fermer">×</button>
+    <p class="eyebrow">ACTION IRRÉVERSIBLE</p><h2 id="deleteAccountTitle">Supprimer le compte distant.</h2>
+    <p>Le compte, toutes les données synchronisées, les liens de partage et les relations coach seront définitivement supprimés du serveur. Les données locales resteront sur cet appareil.</p>
+    <input id="deleteAccountUsername" type="email" autocomplete="username" hidden>
+    <label>Mot de passe du compte<input id="deleteAccountPassword" type="password" autocomplete="current-password" maxlength="200"></label>
+    <p id="deleteAccountError" class="notice" role="alert"></p>
+    <div class="dialog-actions"><button id="cancelDeleteAccount" class="button outline">Annuler</button><button id="confirmDeleteAccount" class="button danger">Supprimer définitivement</button></div>
+  </dialog>
   <dialog id="productDialog" class="product-dialog">
     <button id="closeProduct" class="dialog-close" aria-label="Fermer">×</button>
     <p class="eyebrow">BASE ALIMENTAIRE</p><h2>Rechercher un produit.</h2>

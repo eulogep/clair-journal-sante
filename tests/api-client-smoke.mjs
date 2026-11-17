@@ -23,6 +23,7 @@ const context = {
   fetch: async (url, options = {}) => {
     calls.push({ url, options });
     if (url.endsWith("/v1/notifications?limit=401")) return response(401, { detail: "Jeton invalide ou expiré" });
+    if (url.endsWith("/v1/account") && options.method === "DELETE") return response(204, null);
     if (url.endsWith("/v1/auth/password")) return response(200, { access_token: "rotated-token", token_type: "bearer", expires_in: 3600 });
     if (url.endsWith("/health")) return response(200, { status: "ok" });
     if (url.endsWith("/v1/auth/register")) return response(201, { access_token: "signed-token", token_type: "bearer", expires_in: 3600 });
@@ -395,6 +396,11 @@ const lateFailure = api.listNotifications(401);
 session.set("clair-api-token-v1", "fresh-token");
 await assert.rejects(lateFailure);
 assert.equal(api.isAuthenticated(), true, "un 401 tardif ne supprime pas une nouvelle session");
+
+await api.deleteAccount("fresh-password-confirmation");
+const deleteCall = calls.findLast(call => call.url.endsWith("/v1/account"));
+assert.equal(deleteCall.options.method, "DELETE");
+assert.deepEqual(JSON.parse(deleteCall.options.body), { password: "fresh-password-confirmation" });
 
 api.logout();
 assert.equal(api.isAuthenticated(), false);
