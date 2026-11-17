@@ -118,6 +118,9 @@ from .services import (
 
 
 settings = get_settings()
+# Révision Alembic attendue par ce code. En production, /ready refuse le trafic
+# tant que la base n'a pas été migrée (les migrations sont appliquées à la main).
+SCHEMA_REVISION = "0011_credentials_changed_at"
 DUMMY_PASSWORD_HASH = hash_password("invalid-password-used-only-for-timing")
 
 
@@ -171,15 +174,26 @@ def health() -> dict[str, str]:
     return {"status": "ok"}
 
 
+def schema_is_current(db) -> bool:
+    current = db.scalar(text("SELECT version_num FROM alembic_version"))
+    return current == SCHEMA_REVISION
+
+
 @app.get("/ready")
 def readiness(db: DbSession) -> dict[str, str]:
     try:
         db.execute(text("SELECT 1"))
+        schema_ok = settings.app_env != "production" or schema_is_current(db)
     except Exception as exc:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="Base de données indisponible",
         ) from exc
+    if not schema_ok:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Schéma de base de données non à jour",
+        )
     return {"status": "ready"}
 
 

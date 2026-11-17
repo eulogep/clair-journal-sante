@@ -3127,3 +3127,41 @@ def test_account_deletion_requires_password_or_recent_login(client, monkeypatch)
     assert client.post(
         "/v1/auth/token", json={"email": "careful@example.com", "password": PASSWORD}
     ).status_code == 401
+
+
+def test_schema_revision_matches_latest_migration():
+    from pathlib import Path
+
+    from alembic.config import Config
+    from alembic.script import ScriptDirectory
+
+    from app.main import SCHEMA_REVISION
+
+    config = Config(str(Path(__file__).resolve().parents[1] / "alembic.ini"))
+    config.set_main_option(
+        "script_location", str(Path(__file__).resolve().parents[1] / "migrations")
+    )
+    assert ScriptDirectory.from_config(config).get_current_head() == SCHEMA_REVISION
+
+
+def test_readiness_rejects_an_outdated_schema_in_production(client, monkeypatch):
+    from sqlalchemy import text
+
+    from app import main as main_module
+
+    monkeypatch.setattr(main_module.settings, "app_env", "production")
+    with engine.begin() as connection:
+        connection.execute(text("CREATE TABLE alembic_version (version_num VARCHAR(32))"))
+        connection.execute(text("INSERT INTO alembic_version VALUES ('0010_onedrive_photos')"))
+    outdated = client.get("/ready")
+    assert outdated.status_code == 503
+    assert outdated.json()["detail"] == "Schéma de base de données non à jour"
+
+    with engine.begin() as connection:
+        connection.execute(
+            text("UPDATE alembic_version SET version_num = :revision"),
+            {"revision": main_module.SCHEMA_REVISION},
+        )
+    assert client.get("/ready").json() == {"status": "ready"}
+    with engine.begin() as connection:
+        connection.execute(text("DROP TABLE alembic_version"))

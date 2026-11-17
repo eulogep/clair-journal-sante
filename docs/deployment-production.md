@@ -46,6 +46,18 @@ Avant chaque nouvelle version :
 .\.venv\Scripts\python.exe -m alembic -c apps\api\alembic.ini upgrade head
 ```
 
+**Ordre obligatoire : migrer la base, puis déployer l’image API.** Les migrations
+ne sont pas exécutées au démarrage du conteneur. Les migrations de Clair sont
+additives : l’ancienne image fonctionne avec le schéma migré, alors que la
+nouvelle image ne fonctionne pas avec l’ancien schéma. Depuis la révision
+`0011_credentials_changed_at`, `GET /ready` répond `503` « Schéma de base de
+données non à jour » en production tant que la base n’est pas à la révision
+attendue par le code (`SCHEMA_REVISION` dans `apps/api/app/main.py`).
+
+Avant d’appliquer une migration en production, vérifier la révision courante
+(`alembic current`) et disposer d’un point de restauration (branche Neon ou
+sauvegarde vérifiée).
+
 Pour PostgreSQL, activer aussi les sauvegardes quotidiennes de l’hébergeur et tester
 leur restauration. La rétention minimale recommandée est de 14 sauvegardes.
 
@@ -88,7 +100,7 @@ pour un serveur directement accessible depuis Internet.
 ## Contrôles après déploiement
 
 - `GET /health` répond `{"status":"ok"}`.
-- `GET /ready` répond `{"status":"ready"}` après les migrations.
+- `GET /ready` répond `{"status":"ready"}` ; un `503` « Schéma de base de données non à jour » signifie que `alembic upgrade head` n’a pas été appliqué.
 - `/docs`, `/redoc` et `/openapi.json` sont désactivés en production.
 - Les réponses portent `nosniff`, `DENY`, `no-referrer` et `no-store`.
 - Un accès répété à l’authentification finit par répondre `429` avec `Retry-After`.
