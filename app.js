@@ -634,7 +634,7 @@ async function add(){
   $("parserNotice").textContent=(parsed.uncertain.length?`À confirmer : ${parsed.uncertain.join(" · ")}.`:"")+dateNote+providerNote;
   $("healthWarning").textContent=warning;$("healthWarning").classList.toggle("hidden",!warning);render();maybeSync();toast(`${parsed.entries.length} ajout${parsed.entries.length>1?"s":""} enregistré${parsed.entries.length>1?"s":""}`)
 }
-function remove(entryId){let s=get(),entry=s.days[date()].entries.find(e=>e.id===entryId);s.days[date()].entries=s.days[date()].entries.filter(e=>e.id!==entryId);if(entry.remoteId){s.pendingDeletes||=[];s.pendingDeletes.push({remoteId:entry.remoteId,date:date()})}audit(s,"delete",entry,structuredClone(entry));save(s);render();maybeSync();toast("Entrée supprimée")}
+function remove(entryId){let s=get(),entry=s.days[date()]?.entries.find(e=>e.id===entryId);if(!entry){render();toast("Cette entrée a déjà été supprimée");return}s.days[date()].entries=s.days[date()].entries.filter(e=>e.id!==entryId);if(entry.remoteId){s.pendingDeletes||=[];s.pendingDeletes.push({remoteId:entry.remoteId,date:date()})}audit(s,"delete",entry,structuredClone(entry));save(s);render();maybeSync();toast("Entrée supprimée")}
 function repeatedFoodEntry(original){
   const repeated=structuredClone(original);repeated.id=id();repeated.createdAt=new Date().toISOString();repeated.syncState="new";repeated.values={...repeated.values,repeatedFrom:original.id};delete repeated.remoteId;delete repeated.updatedAt;return repeated;
 }

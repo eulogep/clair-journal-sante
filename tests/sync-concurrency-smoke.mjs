@@ -216,4 +216,13 @@ function createHarness(initialStore, api) {
   assert.equal(harness.scheduled.length, 0, "aucune nouvelle tentative n'est planifiée sans session");
 }
 
+// 8. Supprimer une ligne encore affichée mais déjà retirée par la synchro ne plante pas.
+{
+  const harness = createHarness({ days: {} }, () => ({}));
+  vm.runInContext('toast=message=>{globalThis.lastToast=message}', harness.context);
+  vm.runInContext("remove", harness.context)("already-gone");
+  assert.equal(harness.context.lastToast, "Cette entrée a déjà été supprimée");
+  assert.deepEqual(harness.read(), { days: {} }, "le store n'est pas modifié");
+}
+
 console.log("Sync concurrency smoke tests passed.");
