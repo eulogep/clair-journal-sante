@@ -40,12 +40,19 @@ def _decode(value: str) -> bytes:
     return base64.urlsafe_b64decode(value + "=" * (-len(value) % 4))
 
 
+def _epoch_ms(value: datetime) -> int:
+    aware = value if value.tzinfo else value.replace(tzinfo=timezone.utc)
+    return int(aware.timestamp() * 1000)
+
+
 def create_access_token(user_id: str) -> tuple[str, int]:
     settings = get_settings()
-    expires = datetime.now(timezone.utc) + timedelta(minutes=settings.token_ttl_minutes)
+    now = datetime.now(timezone.utc)
+    expires = now + timedelta(minutes=settings.token_ttl_minutes)
     payload = _encode(
         json.dumps(
-            {"sub": user_id, "exp": int(expires.timestamp())}, separators=(",", ":")
+            {"sub": user_id, "exp": int(expires.timestamp()), "iat_ms": _epoch_ms(now)},
+            separators=(",", ":"),
         ).encode()
     )
     signature = _encode(
@@ -56,7 +63,17 @@ def create_access_token(user_id: str) -> tuple[str, int]:
     return f"{payload}.{signature}", settings.token_ttl_minutes * 60
 
 
+def token_predates(issued_at_ms: int, changed_at: datetime | None) -> bool:
+    """Vrai si le jeton a été émis avant le dernier changement d'identifiants."""
+    return changed_at is not None and issued_at_ms < _epoch_ms(changed_at)
+
+
 def decode_access_token(token: str) -> str:
+    return decode_access_claims(token)[0]
+
+
+def decode_access_claims(token: str) -> tuple[str, int]:
+    """Retourne l'identifiant et l'instant d'émission (ms, 0 pour les anciens jetons)."""
     try:
         payload, signature = token.split(".", 1)
         expected = _encode(
@@ -69,8 +86,8 @@ def decode_access_token(token: str) -> str:
         data = json.loads(_decode(payload))
         if int(data["exp"]) < int(datetime.now(timezone.utc).timestamp()):
             raise ValueError
-        return str(data["sub"])
-    except (ValueError, KeyError, json.JSONDecodeError):
+        return str(data["sub"]), int(data.get("iat_ms", 0))
+    except (ValueError, KeyError, TypeError, json.JSONDecodeError):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED, detail="Jeton invalide ou expiré"
         ) from None

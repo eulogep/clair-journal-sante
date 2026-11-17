@@ -1,6 +1,8 @@
 import json
 import io
 import os
+import hashlib
+import hmac
 from base64 import urlsafe_b64encode
 from datetime import date, datetime, timedelta, timezone
 from types import SimpleNamespace
@@ -27,7 +29,7 @@ from app.ai_summaries import (
     get_ai_summary_generator,
 )
 from app.cloud_photos import provider_dependency
-from app.config import Settings
+from app.config import Settings, get_settings
 from app.database import Base, SessionLocal, engine, sqlalchemy_database_url
 from app.hardening import MemoryRateLimiter, RateLimitMiddleware
 from app.manage_roles import assign_role
@@ -45,6 +47,7 @@ from app.models import (
     ProgressPhoto,
     ShareLink,
     TaskCompletion,
+    User,
     utcnow,
 )
 from app.onedrive import CloudRevoked, OneDriveProvider, TokenCipher, process_photo
@@ -3001,3 +3004,99 @@ def test_ai_summary_rejects_medical_output_and_survives_provider_outage():
         outage = AISummaryGenerator(settings, http_client).generate(draft)
     assert outage.provider == "deterministic"
     assert outage.fallback_reason == "ConnectError"
+
+
+PASSWORD = "correct-horse-battery-staple"
+
+
+def test_password_change_revokes_previous_sessions(client):
+    first_device = register(client, "rotate@example.com")
+    second_device = client.post(
+        "/v1/auth/token", json={"email": "rotate@example.com", "password": PASSWORD}
+    ).json()["access_token"]
+
+    response = client.post(
+        "/v1/auth/password",
+        headers=headers(first_device),
+        json={"current_password": PASSWORD, "new_password": "a-brand-new-passphrase"},
+    )
+    assert response.status_code == 200
+    fresh = response.json()["access_token"]
+
+    for stale in (first_device, second_device):
+        revoked = client.get("/v1/me", headers=headers(stale))
+        assert revoked.status_code == 401
+        assert revoked.json()["detail"] == "Session révoquée, reconnecte-toi"
+    assert client.get("/v1/me", headers=headers(fresh)).status_code == 200
+
+    assert client.post(
+        "/v1/auth/token", json={"email": "rotate@example.com", "password": PASSWORD}
+    ).status_code == 401
+    relogin = client.post(
+        "/v1/auth/token",
+        json={"email": "rotate@example.com", "password": "a-brand-new-passphrase"},
+    )
+    assert relogin.status_code == 200
+    assert client.get(
+        "/v1/me", headers=headers(relogin.json()["access_token"])
+    ).status_code == 200
+
+    with SessionLocal() as db:
+        events = db.scalars(
+            select(AuditEvent).where(AuditEvent.action == "change_password")
+        ).all()
+        assert len(events) == 1
+        assert events[0].before is None and events[0].after is None
+
+
+def test_password_change_requires_current_password_and_valid_new_one(client):
+    token = register(client, "guarded@example.com")
+    wrong = client.post(
+        "/v1/auth/password",
+        headers=headers(token),
+        json={"current_password": "not-the-password", "new_password": "a-brand-new-passphrase"},
+    )
+    assert wrong.status_code == 403
+    too_short = client.post(
+        "/v1/auth/password",
+        headers=headers(token),
+        json={"current_password": PASSWORD, "new_password": "short"},
+    )
+    assert too_short.status_code == 422
+    unchanged = client.post(
+        "/v1/auth/password",
+        headers=headers(token),
+        json={"current_password": PASSWORD, "new_password": PASSWORD},
+    )
+    assert unchanged.status_code == 422
+    assert client.post(
+        "/v1/auth/password",
+        json={"current_password": PASSWORD, "new_password": "a-brand-new-passphrase"},
+    ).status_code == 401
+    # Aucun refus ne doit avoir révoqué la session courante.
+    assert client.get("/v1/me", headers=headers(token)).status_code == 200
+
+
+def test_tokens_issued_before_the_upgrade_remain_valid_until_a_password_change(client):
+    register(client, "legacy@example.com")
+    with SessionLocal() as db:
+        user = db.scalar(select(User).where(User.email == "legacy@example.com"))
+        user_id = user.id
+
+    def encode(data: bytes) -> str:
+        return urlsafe_b64encode(data).decode().rstrip("=")
+
+    expires = int((datetime.now(timezone.utc) + timedelta(minutes=30)).timestamp())
+    payload = encode(json.dumps({"sub": user_id, "exp": expires}, separators=(",", ":")).encode())
+    signature = encode(
+        hmac.new(get_settings().token_secret.encode(), payload.encode(), hashlib.sha256).digest()
+    )
+    legacy = f"{payload}.{signature}"
+    assert client.get("/v1/me", headers=headers(legacy)).status_code == 200
+
+    assert client.post(
+        "/v1/auth/password",
+        headers=headers(legacy),
+        json={"current_password": PASSWORD, "new_password": "a-brand-new-passphrase"},
+    ).status_code == 200
+    assert client.get("/v1/me", headers=headers(legacy)).status_code == 401

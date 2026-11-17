@@ -149,7 +149,7 @@
         <p id="accountRole" class="account-role hidden"></p>
         <p id="syncDescription">La connexion seule n’envoie aucune donnée. La migration vers le serveur demande une action séparée.</p>
         <div class="sync-status"><span id="syncIndicator"></span><strong id="syncStatus">Stockage local uniquement</strong></div>
-        <div class="data-actions"><button id="manageProfileBtn" class="button outline hidden">Modifier mon profil</button><button id="syncNowBtn" class="button primary" disabled>Activer et synchroniser</button><button id="disableSyncBtn" class="button outline hidden">Désactiver la synchronisation</button><button id="logoutBtn" class="button outline hidden">Se déconnecter</button><button id="deleteAccountBtn" class="button danger hidden">Supprimer le compte distant</button></div>
+        <div class="data-actions"><button id="manageProfileBtn" class="button outline hidden">Modifier mon profil</button><button id="syncNowBtn" class="button primary" disabled>Activer et synchroniser</button><button id="disableSyncBtn" class="button outline hidden">Désactiver la synchronisation</button><button id="changePasswordBtn" class="button outline hidden">Changer le mot de passe</button><button id="logoutBtn" class="button outline hidden">Se déconnecter</button><button id="deleteAccountBtn" class="button danger hidden">Supprimer le compte distant</button></div>
       </section>
       <section id="notificationPanel" class="sync-panel hidden">
         <p class="eyebrow">NOTIFICATIONS INTERNES</p>
@@ -351,6 +351,17 @@
     <label>Mot de passe<input id="authPassword" type="password" autocomplete="current-password" minlength="12" maxlength="200"></label>
     <p id="authError" class="notice" role="alert"></p>
     <div class="dialog-actions"><button id="registerBtn" class="button outline">Créer un compte</button><button id="loginBtn" class="button primary">Se connecter</button></div>
+  </dialog>
+  <dialog id="passwordDialog" class="auth-dialog" aria-labelledby="passwordDialogTitle">
+    <button id="closePassword" class="dialog-close" aria-label="Fermer">×</button>
+    <p class="eyebrow">SÉCURITÉ DU COMPTE</p><h2 id="passwordDialogTitle">Changer le mot de passe.</h2>
+    <p>Toutes les autres sessions ouvertes (autres appareils, navigateurs) seront déconnectées. Les données du journal ne sont pas modifiées.</p>
+    <input id="passwordUsername" type="email" autocomplete="username" hidden>
+    <label>Mot de passe actuel<input id="currentPassword" type="password" autocomplete="current-password" maxlength="200"></label>
+    <label>Nouveau mot de passe <small>(12 caractères minimum)</small><input id="newPassword" type="password" autocomplete="new-password" minlength="12" maxlength="200"></label>
+    <label>Confirmer le nouveau mot de passe<input id="newPasswordConfirm" type="password" autocomplete="new-password" minlength="12" maxlength="200"></label>
+    <p id="passwordError" class="notice" role="alert"></p>
+    <div class="dialog-actions"><button id="cancelPassword" class="button outline">Annuler</button><button id="savePassword" class="button primary">Mettre à jour</button></div>
   </dialog>
   <dialog id="productDialog" class="product-dialog">
     <button id="closeProduct" class="dialog-close" aria-label="Fermer">×</button>

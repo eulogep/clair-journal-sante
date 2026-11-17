@@ -95,7 +95,11 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
     def _scope(self, request: Request) -> tuple[str, int] | None:
         if request.method != "POST":
             return None
-        if request.url.path in {"/v1/auth/register", "/v1/auth/token"}:
+        if request.url.path in {
+            "/v1/auth/register",
+            "/v1/auth/token",
+            "/v1/auth/password",
+        }:
             return "auth", self.auth_limit
         if request.url.path == "/v1/public/shares/resolve":
             return "public-share", self.public_share_limit

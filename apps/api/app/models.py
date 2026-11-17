@@ -42,6 +42,10 @@ class User(Base):
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uuid4)
     email: Mapped[str] = mapped_column(String(320), index=True)
     password_hash: Mapped[str] = mapped_column(String(512))
+    # Tout jeton émis avant cet instant est refusé (changement de mot de passe).
+    credentials_changed_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
     role: Mapped[str] = mapped_column(String(16), default="student")
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utcnow

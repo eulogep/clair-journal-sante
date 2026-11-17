@@ -29,6 +29,19 @@ class LoginRequest(BaseModel):
     password: str
 
 
+class PasswordChangeRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    current_password: str = Field(min_length=1, max_length=200)
+    new_password: str = Field(min_length=12, max_length=200)
+
+    @model_validator(mode="after")
+    def validate_new_password(self) -> "PasswordChangeRequest":
+        if self.new_password == self.current_password:
+            raise ValueError("Le nouveau mot de passe doit être différent")
+        return self
+
+
 class TokenResponse(BaseModel):
     access_token: str
     token_type: Literal["bearer"] = "bearer"

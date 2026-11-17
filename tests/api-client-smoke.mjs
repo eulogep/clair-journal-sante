@@ -23,6 +23,7 @@ const context = {
   fetch: async (url, options = {}) => {
     calls.push({ url, options });
     if (url.endsWith("/v1/notifications?limit=401")) return response(401, { detail: "Jeton invalide ou expiré" });
+    if (url.endsWith("/v1/auth/password")) return response(200, { access_token: "rotated-token", token_type: "bearer", expires_in: 3600 });
     if (url.endsWith("/health")) return response(200, { status: "ok" });
     if (url.endsWith("/v1/auth/register")) return response(201, { access_token: "signed-token", token_type: "bearer", expires_in: 3600 });
     if (url.endsWith("/v1/me/student-profile")) return response(200, {
@@ -374,6 +375,12 @@ assert.equal(recipePortion.calories_estimated, 300);
 await api.deleteRecipe("recipe-1");
 const portion = await api.calculatePortion("3017624010701", 200);
 assert.equal(portion.calories_estimated, 1000);
+
+await api.changePassword("correct-horse-battery-staple", "a-brand-new-passphrase");
+const passwordCall = calls.find(call => call.url.endsWith("/v1/auth/password"));
+assert.equal(passwordCall.options.headers.Authorization, "Bearer signed-token");
+assert.deepEqual(JSON.parse(passwordCall.options.body), { current_password: "correct-horse-battery-staple", new_password: "a-brand-new-passphrase" });
+assert.equal(session.get("clair-api-token-v1"), "rotated-token", "le seul jeton encore valide remplace l'ancien");
 
 assert.equal(api.isAuthenticated(), true);
 await assert.rejects(api.listNotifications(401), error => error.status === 401);

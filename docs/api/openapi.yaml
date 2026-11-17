@@ -32,6 +32,21 @@ paths:
       responses:
         "200": { description: Jeton créé }
         "401": { description: Identifiants invalides }
+  /v1/auth/password:
+    post:
+      security: [{ bearerAuth: [] }]
+      summary: Changer le mot de passe et révoquer toutes les autres sessions
+      description: >-
+        Corps `{current_password, new_password}` (12 à 200 caractères, différent de
+        l’actuel). Tous les jetons émis avant le changement deviennent invalides ;
+        la réponse contient le seul jeton encore valide. Soumis à la limite de
+        débit des routes d’authentification.
+      responses:
+        "200": { description: Mot de passe changé, nouveau jeton créé }
+        "401": { description: Authentification requise ou session révoquée }
+        "403": { description: Mot de passe actuel incorrect }
+        "422": { description: Nouveau mot de passe invalide ou identique }
+        "429": { description: Trop de tentatives }
   /v1/me:
     get:
       security: [{ bearerAuth: [] }]

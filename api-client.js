@@ -101,6 +101,15 @@
         body: JSON.stringify({ email, password })
       }), email);
     },
+    async changePassword(currentPassword, newPassword) {
+      const result = await request("/v1/auth/password", {
+        method: "POST",
+        body: JSON.stringify({ current_password: currentPassword, new_password: newPassword })
+      });
+      // Le serveur révoque toutes les sessions antérieures et renvoie le seul jeton valide.
+      sessionStorage.setItem(TOKEN_KEY, result.access_token);
+      return result;
+    },
     async me() { return request("/v1/me"); },
     async updateStudentProfile(profile) {
       return request("/v1/me/student-profile", {

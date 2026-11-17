@@ -41,7 +41,7 @@ function updateAccountUi(){
   const connected=ClairApi.isAuthenticated(),enabled=connected&&syncEnabled();
   $("accountBtn").textContent=connected?ClairApi.email():"Se connecter";$("syncNowBtn").disabled=!connected||syncInFlight;
   $("syncNowBtn").textContent=enabled?"Synchroniser maintenant":"Activer et synchroniser";
-  $("manageProfileBtn").classList.toggle("hidden",!connected||!accountContext);$("disableSyncBtn").classList.toggle("hidden",!enabled);$("logoutBtn").classList.toggle("hidden",!connected);$("deleteAccountBtn").classList.toggle("hidden",!connected);
+  $("manageProfileBtn").classList.toggle("hidden",!connected||!accountContext);$("disableSyncBtn").classList.toggle("hidden",!enabled);$("logoutBtn").classList.toggle("hidden",!connected);$("changePasswordBtn").classList.toggle("hidden",!connected);$("deleteAccountBtn").classList.toggle("hidden",!connected);
   $("syncTitle").textContent=connected?`Compte connecté : ${ClairApi.email()}`:"Aucun compte connecté";
   const roleLabels={student:"Élève",coach:"Coach",admin:"Administrateur"},role=accountContext?.role;
   $("accountRole").textContent=role?`Rôle attribué par le serveur : ${roleLabels[role]||role}`:"";$("accountRole").classList.toggle("hidden",!role);
@@ -945,6 +945,19 @@ $("toggleDayStatus").onclick=toggleDay;$("closeEdit").onclick=()=>$("editDialog"
 $("accountBtn").onclick=()=>{if(ClairApi.isAuthenticated()){nav("privacy");toast("Compte connecté. Les réglages sont dans Confidentialité.")}else $("authDialog").showModal()};
 window.addEventListener("clair:session-expired",()=>{accountContext=null;lastSyncMessage="Session expirée — reconnecte-toi pour reprendre la synchronisation. Les données locales sont conservées.";lastSyncError=true;updateAccountUi();$("authEmail").value=ClairApi.email();toast("Session expirée : reconnecte-toi pour synchroniser")});
 $("apiServerUrl").value=ClairApi.configuredBaseUrl()||ClairApi.baseUrl();$("closeAuth").onclick=()=>$("authDialog").close();$("loginBtn").onclick=()=>authenticate("login");$("registerBtn").onclick=()=>authenticate("register");
+function openPasswordDialog(){["currentPassword","newPassword","newPasswordConfirm"].forEach(field=>$(field).value="");$("passwordUsername").value=ClairApi.email();$("passwordError").textContent="";$("passwordDialog").showModal()}
+async function changePassword(){
+  const current=$("currentPassword").value,next=$("newPassword").value,confirmation=$("newPasswordConfirm").value;$("passwordError").textContent="";
+  if(!current){$("passwordError").textContent="Saisis ton mot de passe actuel.";return}
+  if(next.length<12){$("passwordError").textContent="Le nouveau mot de passe doit contenir au moins 12 caractères.";return}
+  if(next!==confirmation){$("passwordError").textContent="Les deux nouveaux mots de passe ne correspondent pas.";return}
+  if(next===current){$("passwordError").textContent="Choisis un mot de passe différent de l’actuel.";return}
+  $("savePassword").disabled=true;
+  try{await ClairApi.changePassword(current,next);$("passwordDialog").close();["currentPassword","newPassword","newPasswordConfirm"].forEach(field=>$(field).value="");toast("Mot de passe mis à jour. Les autres sessions ont été déconnectées.")}
+  catch(error){$("passwordError").textContent=error.status===403?"Mot de passe actuel incorrect.":error.message==="API_INDISPONIBLE"?"Serveur injoignable : réessaie lorsque la connexion est rétablie.":error.message}
+  finally{$("savePassword").disabled=false}
+}
+$("changePasswordBtn").onclick=openPasswordDialog;$("closePassword").onclick=()=>$("passwordDialog").close();$("cancelPassword").onclick=()=>$("passwordDialog").close();$("savePassword").onclick=changePassword;
 $("manageProfileBtn").onclick=openProfile;$("closeProfile").onclick=()=>$("profileDialog").close();$("cancelProfile").onclick=()=>$("profileDialog").close();$("saveProfile").onclick=saveProfile;
 $("aboutBtn").onclick=()=>$("aboutDialog").showModal();$("closeAbout").onclick=()=>$("aboutDialog").close();
 $("createCoachInviteBtn").onclick=createCoachInvitation;$("copyCoachInviteBtn").onclick=async()=>{await navigator.clipboard.writeText($("coachInviteLink").value);toast("Lien d’invitation copié")};$("refreshConnectionsBtn").onclick=loadConnections;

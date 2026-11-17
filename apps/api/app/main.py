@@ -58,6 +58,7 @@ from .schemas import (
     FavoriteFoodRequest,
     FavoriteFoodResponse,
     LoginRequest,
+    PasswordChangeRequest,
     PortionRequest,
     PortionResponse,
     ProductResponse,
@@ -336,6 +337,25 @@ def login(payload: LoginRequest, db: DbSession) -> TokenResponse:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED, detail="Identifiants invalides"
         )
+    token, expires_in = create_access_token(user.id)
+    return TokenResponse(access_token=token, expires_in=expires_in)
+
+
+@app.post("/v1/auth/password", response_model=TokenResponse)
+def change_password(
+    payload: PasswordChangeRequest, db: DbSession, user: CurrentUser
+) -> TokenResponse:
+    if not verify_password(payload.current_password, user.password_hash):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Mot de passe actuel incorrect",
+        )
+    user.password_hash = hash_password(payload.new_password)
+    # Toutes les sessions existantes (autres appareils, jeton volé) sont révoquées ;
+    # seul le jeton renvoyé ci-dessous reste valide.
+    user.credentials_changed_at = utcnow()
+    write_audit(db, user.id, "change_password", None, None, None)
+    db.commit()
     token, expires_in = create_access_token(user.id)
     return TokenResponse(access_token=token, expires_in=expires_in)
 
