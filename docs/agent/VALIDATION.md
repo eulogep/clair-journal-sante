@@ -35,10 +35,18 @@ local. Script : `scratchpad/e2e/run.mjs` (hors dépôt).
 | Suppression de compte, bon mot de passe | — | compte supprimé, entrées locales conservées |
 | Erreurs JavaScript | aucune | aucune |
 
+## CI GitHub (PR #10)
+
+Au premier passage, `pip-audit` échouait sur `pillow 12.3.0` (nouveaux avis, déjà présents
+sur `main`) ; corrigé par `pillow==13.0.0`. Les jobs `api` (lint, 53 tests en Python 3.13,
+`alembic check` et aller-retour des migrations, `pip-audit`, détection de secrets, image
+Docker), `web` et `Build debug APK` passent ensuite. GitGuardian signale un faux positif
+(mot de passe fictif dans un test du commit `cb42ee1`, retiré dans un commit suivant) :
+l'incident est à classer « faux positif » dans le tableau de bord GitGuardian.
+
 ## Non vérifié
 
 - Migrations sur **PostgreSQL** : Docker était arrêté et aucun Postgres n'est disponible
   localement. Les migrations sont additives et la CI les exécute sur SQLite seulement.
-- Workflows GitHub Actions modifiés : non exécutés (rien n'a été poussé).
 - Appareils réels Android et iPhone.
 - Comportement de la sonde de disponibilité d'Azure Container Apps face au `503` de `/ready`.

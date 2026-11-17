@@ -15,6 +15,7 @@ Branche `agent/autonomous-hardening` (depuis `origin/main` `90a2844`). Commits l
 | `cb42ee1` | P0 | Suppression de compte soumise au mot de passe. Compatibilité contrôlée avec l'APK 1.11.1 (connexion de moins de 5 minutes). |
 | `533fadd` | P0 | `/ready` répond 503 en production si la base n'est pas à `SCHEMA_REVISION`. Ordre « migrer puis déployer » documenté. |
 | `f467e48` | P1 | `remove()` ne plante plus si l'entrée affichée a déjà été retirée par la synchro. |
+| (PR #10) | P0 | `pillow` 12.3.0 → 13.0.0 (avis de sécurité publiés, `pip-audit` en échec). |
 
 Fichiers de documentation mis à jour : `CHANGELOG.md` (section « Non publié »),
 `docs/api/openapi.yaml`, `docs/deployment-production.md`, `docs/agent/*`.
