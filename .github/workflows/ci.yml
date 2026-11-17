@@ -14,9 +14,9 @@ jobs:
         with:
           node-version: "24"
       - name: Lint and syntax
-        run: node --check api-client.js && node --check barcode-polyfill-loader.js && node --check barcode-scanner.js && node --check app.js && node --check service-worker.js
+        run: node --check api-client.js && node --check barcode-polyfill-loader.js && node --check barcode-scanner.js && node --check app.js && node --check service-worker.js && node --check progress-photos.js && node --check progress-charts.js && node --check ai-summaries.js
       - name: Unit and agent evaluations
-        run: node tests/core-smoke.mjs && node tests/api-client-smoke.mjs && node tests/barcode-polyfill-loader-smoke.mjs && node tests/barcode-scanner-smoke.mjs && node tests/dom-contract-smoke.mjs && node tests/sync-smoke.mjs
+        run: node tests/core-smoke.mjs && node tests/api-client-smoke.mjs && node tests/barcode-polyfill-loader-smoke.mjs && node tests/barcode-scanner-smoke.mjs && node tests/dom-contract-smoke.mjs && node tests/sync-smoke.mjs && node tests/sync-concurrency-smoke.mjs && node tests/service-worker-smoke.mjs
       - name: Build check
         run: test -f index.html && test -f manifest.webmanifest
       - name: Web container build
@@ -47,9 +47,13 @@ jobs:
       - name: Database migration check
         env:
           APP_ENV: test
-          DATABASE_URL: "sqlite://"
+          DATABASE_URL: "sqlite:///./ci-migrations.db"
           TOKEN_SECRET: "ci-migration-secret-long-enough-123"
-        run: alembic upgrade head
+        run: |
+          alembic upgrade head
+          alembic check
+          alembic downgrade base
+          alembic upgrade head
       - name: Dependency audit
         run: pip-audit -r requirements.txt
       - name: Secret detection

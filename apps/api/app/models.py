@@ -30,15 +30,22 @@ def uuid4() -> str:
 
 class User(Base):
     __tablename__ = "users"
+    # Unicité portée par une contrainte (comme dans la migration 0001) et non par
+    # un index unique : le modèle reste identique au schéma réellement migré.
     __table_args__ = (
+        UniqueConstraint("email"),
         CheckConstraint(
             "role IN ('student', 'coach', 'admin')", name="ck_users_role"
         ),
     )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uuid4)
-    email: Mapped[str] = mapped_column(String(320), unique=True, index=True)
+    email: Mapped[str] = mapped_column(String(320), index=True)
     password_hash: Mapped[str] = mapped_column(String(512))
+    # Tout jeton émis avant cet instant est refusé (changement de mot de passe).
+    credentials_changed_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
     role: Mapped[str] = mapped_column(String(16), default="student")
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utcnow
@@ -167,6 +174,7 @@ class StudentProfile(Base):
 
 class CoachInvitation(Base):
     __tablename__ = "coach_invitations"
+    __table_args__ = (UniqueConstraint("token_hash"),)
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uuid4)
     coach_id: Mapped[str] = mapped_column(
@@ -179,7 +187,7 @@ class CoachInvitation(Base):
     invited_last_name: Mapped[str | None] = mapped_column(
         String(100), nullable=True
     )
-    token_hash: Mapped[str] = mapped_column(String(64), unique=True, index=True)
+    token_hash: Mapped[str] = mapped_column(String(64), index=True)
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
     accepted_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
@@ -797,15 +805,14 @@ class RecipeIngredient(Base):
 
 class ShareLink(Base):
     __tablename__ = "share_links"
+    __table_args__ = (UniqueConstraint("token_hash"),)
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uuid4)
     user_id: Mapped[str] = mapped_column(
         ForeignKey("users.id", ondelete="CASCADE"), index=True
     )
     name: Mapped[str] = mapped_column(String(200))
-    token_hash: Mapped[str] = mapped_column(
-        String(64), unique=True, index=True
-    )
+    token_hash: Mapped[str] = mapped_column(String(64), index=True)
     date_from: Mapped[date] = mapped_column(Date)
     date_to: Mapped[date] = mapped_column(Date)
     permissions: Mapped[dict[str, bool]] = mapped_column(JSON)

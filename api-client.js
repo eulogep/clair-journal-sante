@@ -27,9 +27,28 @@
     return raw;
   }
 
+  // Un 401 sur une requête authentifiée signifie que le jeton a expiré ou a été
+  // invalidé : on l'oublie (l'adresse est conservée pour la reconnexion) et l'app
+  // est prévenue, au lieu de laisser chaque appel échouer indéfiniment.
+  function expireSession(sentToken) {
+    if (!sentToken || token() !== sentToken) return;
+    sessionStorage.removeItem(TOKEN_KEY);
+    window.dispatchEvent?.(new CustomEvent("clair:session-expired"));
+  }
+
+  async function failure(response, sentToken) {
+    let detail = `Erreur ${response.status}`;
+    try { detail = (await response.json()).detail || detail; } catch {}
+    if (response.status === 401) expireSession(sentToken);
+    const error = new Error(detail);
+    error.status = response.status;
+    return error;
+  }
+
   async function request(path, options = {}) {
     const headers = { "Content-Type": "application/json", ...(options.headers || {}) };
-    if (options.auth !== false && token()) headers.Authorization = `Bearer ${token()}`;
+    const sentToken = options.auth !== false ? token() : null;
+    if (sentToken) headers.Authorization = `Bearer ${sentToken}`;
     const fetchOptions = { ...options, headers };
     delete fetchOptions.auth;
     let response;
@@ -38,32 +57,21 @@
     } catch {
       throw new Error("API_INDISPONIBLE");
     }
-    if (!response.ok) {
-      let detail = `Erreur ${response.status}`;
-      try { detail = (await response.json()).detail || detail; } catch {}
-      const error = new Error(detail);
-      error.status = response.status;
-      throw error;
-    }
+    if (!response.ok) throw await failure(response, sentToken);
     return response.status === 204 ? null : response.json();
   }
 
   async function requestBlob(path) {
+    const sentToken = token();
     let response;
     try {
       response = await fetch(`${baseUrl()}${path}`, {
-        headers: token() ? { Authorization: `Bearer ${token()}` } : {}
+        headers: sentToken ? { Authorization: `Bearer ${sentToken}` } : {}
       });
     } catch {
       throw new Error("API_INDISPONIBLE");
     }
-    if (!response.ok) {
-      let detail = `Erreur ${response.status}`;
-      try { detail = (await response.json()).detail || detail; } catch {}
-      const error = new Error(detail);
-      error.status = response.status;
-      throw error;
-    }
+    if (!response.ok) throw await failure(response, sentToken);
     return response.blob();
   }
 
@@ -92,6 +100,15 @@
         method: "POST",
         body: JSON.stringify({ email, password })
       }), email);
+    },
+    async changePassword(currentPassword, newPassword) {
+      const result = await request("/v1/auth/password", {
+        method: "POST",
+        body: JSON.stringify({ current_password: currentPassword, new_password: newPassword })
+      });
+      // Le serveur révoque toutes les sessions antérieures et renvoie le seul jeton valide.
+      sessionStorage.setItem(TOKEN_KEY, result.access_token);
+      return result;
     },
     async me() { return request("/v1/me"); },
     async updateStudentProfile(profile) {
@@ -394,6 +411,8 @@
         body: JSON.stringify({ grams })
       });
     },
-    async deleteAccount() { return request("/v1/account", { method: "DELETE" }); }
+    async deleteAccount(password) {
+      return request("/v1/account", { method: "DELETE", body: JSON.stringify({ password }) });
+    }
   };
 })();

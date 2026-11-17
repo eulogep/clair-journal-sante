@@ -15,6 +15,16 @@ Dernière mise à jour : 2026-09-04
 Toujours exécuter `git status -sb`, `git log -5 --oneline` et `git pull --ff-only`
 avant de considérer ce snapshot comme actuel.
 
+## Session agent du 2026-11-17 (Mac)
+
+- Branche locale `agent/autonomous-hardening` (depuis `origin/main` `90a2844`), non poussée.
+- Corrigé : perte de saisies pendant la synchronisation, session expirée bloquante.
+- Ajouté : changement de mot de passe avec révocation des sessions, suppression de compte
+  confirmée par mot de passe, garde de schéma `/ready`.
+- **Migration `0011` à appliquer avant de déployer l'API** (ordre dans
+  `docs/deployment-production.md`).
+- État détaillé, décisions, validations et backlog : `docs/agent/`.
+
 ## Dernier jalon terminé
 
 La PWA publique a été déployée dans Azure Container Apps. Le reverse proxy Caddy

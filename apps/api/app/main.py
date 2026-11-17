@@ -1,9 +1,20 @@
 import secrets
+import time
 from contextlib import asynccontextmanager
 from datetime import date, timedelta
 from typing import Annotated
 
-from fastapi import Depends, FastAPI, Header, HTTPException, Query, Response, status
+from fastapi import (
+    Body,
+    Depends,
+    FastAPI,
+    Header,
+    HTTPException,
+    Query,
+    Request,
+    Response,
+    status,
+)
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import select, text
 from sqlalchemy.exc import IntegrityError
@@ -48,6 +59,7 @@ from .reports import (
     router as reports_router,
 )
 from .schemas import (
+    AccountDeleteRequest,
     AgentExtractRequest,
     AgentExtractResponse,
     DayResponse,
@@ -58,6 +70,7 @@ from .schemas import (
     FavoriteFoodRequest,
     FavoriteFoodResponse,
     LoginRequest,
+    PasswordChangeRequest,
     PortionRequest,
     PortionResponse,
     ProductResponse,
@@ -105,6 +118,9 @@ from .services import (
 
 
 settings = get_settings()
+# Révision Alembic attendue par ce code. En production, /ready refuse le trafic
+# tant que la base n'a pas été migrée (les migrations sont appliquées à la main).
+SCHEMA_REVISION = "0011_credentials_changed_at"
 DUMMY_PASSWORD_HASH = hash_password("invalid-password-used-only-for-timing")
 
 
@@ -158,15 +174,26 @@ def health() -> dict[str, str]:
     return {"status": "ok"}
 
 
+def schema_is_current(db) -> bool:
+    current = db.scalar(text("SELECT version_num FROM alembic_version"))
+    return current == SCHEMA_REVISION
+
+
 @app.get("/ready")
 def readiness(db: DbSession) -> dict[str, str]:
     try:
         db.execute(text("SELECT 1"))
+        schema_ok = settings.app_env != "production" or schema_is_current(db)
     except Exception as exc:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="Base de données indisponible",
         ) from exc
+    if not schema_ok:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Schéma de base de données non à jour",
+        )
     return {"status": "ready"}
 
 
@@ -340,6 +367,25 @@ def login(payload: LoginRequest, db: DbSession) -> TokenResponse:
     return TokenResponse(access_token=token, expires_in=expires_in)
 
 
+@app.post("/v1/auth/password", response_model=TokenResponse)
+def change_password(
+    payload: PasswordChangeRequest, db: DbSession, user: CurrentUser
+) -> TokenResponse:
+    if not verify_password(payload.current_password, user.password_hash):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Mot de passe actuel incorrect",
+        )
+    user.password_hash = hash_password(payload.new_password)
+    # Toutes les sessions existantes (autres appareils, jeton volé) sont révoquées ;
+    # seul le jeton renvoyé ci-dessous reste valide.
+    user.credentials_changed_at = utcnow()
+    write_audit(db, user.id, "change_password", None, None, None)
+    db.commit()
+    token, expires_in = create_access_token(user.id)
+    return TokenResponse(access_token=token, expires_in=expires_in)
+
+
 @app.get("/v1/days", response_model=list[DayResponse])
 def list_days(db: DbSession, user: CurrentUser, limit: int = 30) -> list[DayResponse]:
     safe_limit = max(1, min(limit, 100))
@@ -484,8 +530,32 @@ def delete_entry(entry_id: str, db: DbSession, user: CurrentUser) -> Response:
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
+RECENT_LOGIN_SECONDS = 300
+
+
 @app.delete("/v1/account", status_code=status.HTTP_204_NO_CONTENT)
-def delete_account(db: DbSession, user: CurrentUser) -> Response:
+def delete_account(
+    request: Request,
+    db: DbSession,
+    user: CurrentUser,
+    payload: Annotated[AccountDeleteRequest | None, Body()] = None,
+) -> Response:
+    # Suppression irréversible : un jeton seul (éventuellement volé) ne suffit pas.
+    # Le mot de passe est exigé ; à défaut (anciens clients sans corps de requête),
+    # une connexion de moins de cinq minutes fait office de réauthentification.
+    if payload is not None:
+        if not verify_password(payload.password, user.password_hash):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Mot de passe incorrect",
+            )
+    else:
+        issued_at_ms = getattr(request.state, "token_issued_at_ms", 0)
+        if time.time() * 1000 - issued_at_ms > RECENT_LOGIN_SECONDS * 1000:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Pour supprimer le compte, reconnecte-toi puis réessaie",
+            )
     db.delete(user)
     db.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)

@@ -1,5 +1,14 @@
 # Journal des modifications
 
+## Non publié
+
+- Correction d’une perte de données : une saisie, correction ou suppression effectuée pendant une synchronisation (API lente ou en démarrage à froid) n’est plus écrasée
+- Analyse distante d’une saisie : la date cible est figée à l’envoi et l’état local n’est plus réécrit à partir d’une copie périmée
+- Session expirée détectée automatiquement : message explicite, adresse conservée, reprise de la synchronisation après reconnexion
+- Changement de mot de passe depuis l’application, avec révocation de toutes les autres sessions (migration additive `0011`)
+- Suppression du compte distant soumise au mot de passe ; compatibilité contrôlée avec l’APK 1.11.1 par connexion récente
+- CI : test de concurrence de synchronisation, test du service worker, `alembic check` et aller-retour des migrations
+
 ## 1.11.1 — 2026-08-16
 
 - Connexion automatique de l’application Android à l’API Clair de production en HTTPS

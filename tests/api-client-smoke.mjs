@@ -12,14 +12,19 @@ const storage = map => ({
   removeItem: key => map.delete(key)
 });
 
+const sessionEvents = [];
 const context = {
-  window: { Capacitor: { isNativePlatform: () => true } },
+  window: { Capacitor: { isNativePlatform: () => true }, dispatchEvent: event => sessionEvents.push(event.type) },
+  CustomEvent: class { constructor(type) { this.type = type; } },
   URL,
   URLSearchParams,
   sessionStorage: storage(session),
   localStorage: storage(local),
   fetch: async (url, options = {}) => {
     calls.push({ url, options });
+    if (url.endsWith("/v1/notifications?limit=401")) return response(401, { detail: "Jeton invalide ou expiré" });
+    if (url.endsWith("/v1/account") && options.method === "DELETE") return response(204, null);
+    if (url.endsWith("/v1/auth/password")) return response(200, { access_token: "rotated-token", token_type: "bearer", expires_in: 3600 });
     if (url.endsWith("/health")) return response(200, { status: "ok" });
     if (url.endsWith("/v1/auth/register")) return response(201, { access_token: "signed-token", token_type: "bearer", expires_in: 3600 });
     if (url.endsWith("/v1/me/student-profile")) return response(200, {
@@ -371,6 +376,31 @@ assert.equal(recipePortion.calories_estimated, 300);
 await api.deleteRecipe("recipe-1");
 const portion = await api.calculatePortion("3017624010701", 200);
 assert.equal(portion.calories_estimated, 1000);
+
+await api.changePassword("correct-horse-battery-staple", "a-brand-new-passphrase");
+const passwordCall = calls.find(call => call.url.endsWith("/v1/auth/password"));
+assert.equal(passwordCall.options.headers.Authorization, "Bearer signed-token");
+assert.deepEqual(JSON.parse(passwordCall.options.body), { current_password: "correct-horse-battery-staple", new_password: "a-brand-new-passphrase" });
+assert.equal(session.get("clair-api-token-v1"), "rotated-token", "le seul jeton encore valide remplace l'ancien");
+
+assert.equal(api.isAuthenticated(), true);
+await assert.rejects(api.listNotifications(401), error => error.status === 401);
+assert.equal(api.isAuthenticated(), false, "un 401 authentifié efface le jeton expiré");
+assert.notEqual(api.email(), "", "l'adresse reste disponible pour la reconnexion");
+assert.deepEqual(sessionEvents, ["clair:session-expired"]);
+await assert.rejects(api.listNotifications(401), error => error.status === 401);
+assert.equal(sessionEvents.length, 1, "un 401 sans session ne déclenche pas d'événement");
+
+session.set("clair-api-token-v1", "old-token");
+const lateFailure = api.listNotifications(401);
+session.set("clair-api-token-v1", "fresh-token");
+await assert.rejects(lateFailure);
+assert.equal(api.isAuthenticated(), true, "un 401 tardif ne supprime pas une nouvelle session");
+
+await api.deleteAccount("fresh-password-confirmation");
+const deleteCall = calls.findLast(call => call.url.endsWith("/v1/account"));
+assert.equal(deleteCall.options.method, "DELETE");
+assert.deepEqual(JSON.parse(deleteCall.options.body), { password: "fresh-password-confirmation" });
 
 api.logout();
 assert.equal(api.isAuthenticated(), false);
