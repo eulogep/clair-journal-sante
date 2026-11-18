@@ -23,7 +23,7 @@ Clair se déploie sur **Scaleway Serverless Containers**, dans la région Paris 
 | `SCW_DEFAULT_ORGANIZATION_ID` | Identifiant de l'organisation Scaleway |
 | `NEON_API_KEY` | Clé d'API Neon |
 
-`DATABASE_URL`, `TOKEN_SECRET`, `DEEPSEEK_API_KEY` et `NEON_PROJECT_ID` existent déjà et sont réutilisés. Garder le même `TOKEN_SECRET` permet aux sessions en cours de rester valides.
+`DATABASE_URL`, `TOKEN_SECRET` et `DEEPSEEK_API_KEY` (secrets) ainsi que `NEON_PROJECT_ID` (variable du dépôt, ou secret) existent déjà et sont réutilisés. Garder le même `TOKEN_SECRET` permet aux sessions en cours de rester valides.
 
 5. Recommandé : dans *Settings › Environments › production*, ajouter un relecteur obligatoire. Le workflow attendra alors une approbation avant de toucher la production.
 6. Facultatif : la variable de dépôt `SCW_REGISTRY_NAMESPACE` remplace le nom du registre (`clair-journal-sante` par défaut). Ce nom doit être unique dans toute la région Scaleway.
