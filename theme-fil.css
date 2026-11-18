@@ -262,6 +262,22 @@ input[type=checkbox], input[type=radio] { accent-color: var(--gaude); }
 .fil-actions .share-help { margin: 0; max-width: 46ch; }
 .fil-tapestry-card .fil-legend { margin-top: 16px; }
 
+/* « Ton rythme » : sept mesures, chacune avec sa base de calcul. */
+.fil-rhythm { margin: 18px 0 8px; }
+.fil-rhythm-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(250px, 100%), 1fr)); gap: 12px; margin-top: 18px; }
+.fil-metric { display: flex; flex-direction: column; gap: 6px; padding: 16px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--sunken); }
+.fil-metric-head { display: flex; align-items: center; gap: 9px; }
+.fil-metric-head i { width: 16px; height: 16px; flex: none; border-radius: 3px; --m: 3px; }
+.fil-metric h3 { margin: 0; font-size: .9rem; font-weight: 700; }
+.fil-metric strong { font: 800 2.1rem/1 var(--display-font); font-stretch: 70%; color: var(--ink); }
+.fil-metric p { margin: 0; color: var(--muted); font-size: .84rem; line-height: 1.45; }
+.fil-metric small { color: var(--gaude); font-family: var(--mono-font); font-size: .66rem; line-height: 1.5; }
+.fil-metric.is-pending strong { color: var(--control-line); }
+.fil-method { margin-top: 14px; border-top: 1px dashed var(--line); padding-top: 6px; }
+.fil-method summary { padding: 10px 0; color: var(--gaude); font-weight: 700; cursor: pointer; }
+.fil-method ul, .fil-method ol { margin: 6px 0 10px; padding-left: 20px; color: var(--muted); font-size: .84rem; line-height: 1.55; }
+.fil-method a { color: var(--ink); text-underline-offset: 3px; }
+
 /* Bobines : chaque raccourci de saisie porte la teinture du fil qu'il ajoute. */
 .quick-chips button { display: inline-flex; align-items: center; gap: 8px; }
 .quick-chips button > span[aria-hidden] { display: none; }

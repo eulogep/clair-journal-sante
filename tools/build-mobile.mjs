@@ -18,6 +18,7 @@ const files = [
   "barcode-scanner.js",
   "app.js",
   "studio.js",
+  "rythme.js",
   "fil-loom.js",
   "vault.html",
   "vault.js",

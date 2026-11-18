@@ -1,5 +1,5 @@
-const CACHE = "clair-journal-v32";
-const ASSETS = ["./", "./index.html", "./styles.css", "./share.css", "./mobile.css", "./theme-fil.css", "./api-client.js", "./progress-photos.js", "./progress-charts.js", "./ai-summaries.js", "./barcode-polyfill-loader.js", "./barcode-scanner.js", "./app.js", "./studio.js", "./fil-loom.js",
+const CACHE = "clair-journal-v33";
+const ASSETS = ["./", "./index.html", "./styles.css", "./share.css", "./mobile.css", "./theme-fil.css", "./api-client.js", "./progress-photos.js", "./progress-charts.js", "./ai-summaries.js", "./barcode-polyfill-loader.js", "./barcode-scanner.js", "./app.js", "./studio.js", "./rythme.js", "./fil-loom.js",
 "./vault.html",
 "./vault.js",
 "./boot.js",

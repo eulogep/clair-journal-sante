@@ -64,7 +64,11 @@
       const base = { id: entry.id, kind, title: String(entry.title || NAMES[kind]) };
       if (kind === "sleep") {
         const hours = Math.min(Number(values.hours) || 0, 14);
-        list.push({ ...base, a: 0, b: hours > 0 ? hours : 1 });
+        // Avec une heure de réveil déclarée, la nuit se tisse à sa vraie place ;
+        // sinon elle ouvre le tissu depuis minuit.
+        const observed = typeof values.observedTime === "string" && /^\d{2}:\d{2}$/.test(values.observedTime) ? hourOf(entry) : null;
+        if (observed !== null && hours > 0 && observed <= 14) list.push({ ...base, a: Math.max(0, observed - hours), b: observed });
+        else list.push({ ...base, a: 0, b: hours > 0 ? hours : 1 });
         continue;
       }
       const start = hourOf(entry);
@@ -393,11 +397,109 @@ ${body}
     tapestry.cloth.setAttribute("aria-label", `Tapisserie des trente derniers jours : ${plural(filled, "jour")} renseigné${filled > 1 ? "s" : ""}, ${plural(all.length, "fil")} au total.`);
   }
 
+  // « Ton rythme » : les mesures de rythme.js, présentées sans jugement.
+  // Les repères sont des valeurs observées dans les études citées, jamais des objectifs.
+  const SOURCES = [
+    ["Phillips et al., Scientific Reports, 2017 : indice de régularité du sommeil", "https://doi.org/10.1038/s41598-017-03171-4"],
+    ["Van Someren et al., Chronobiology International, 1999 : stabilité inter-journalière", "https://doi.org/10.3109/07420529908998724"],
+    ["Wittmann et al., Chronobiology International, 2006 : décalage horaire social", "https://doi.org/10.1080/07420520500545979"],
+    ["Fischer, Vetter et Roenneberg, Scientific Reports, 2016 : déviation de phase composite", "https://doi.org/10.1038/srep38601"],
+    ["Gill et Panda, Cell Metabolism, 2015 : durée quotidienne d’alimentation", "https://doi.org/10.1016/j.cmet.2015.09.005"],
+    ["Zerón-Rugerio et al., Nutrients, 2019 : décalage horaire alimentaire", "https://doi.org/10.3390/nu11122980"],
+    ["Fischer, Klerman et Phillips, Sleep, 2021 : propriétés des mesures de régularité", "https://doi.org/10.1093/sleep/zsab103"]
+  ];
+
+  function rhythmRows(result) {
+    const R = window.ClairRythme;
+    const time = R.formatMinutes;
+    const missing = metric => `Encore ${Math.max(0, metric.need - metric.n)} ${metric.unit} pour calculer (${metric.n}/${metric.need}).`;
+    const row = (fil, label, metric, value, detail, landmark) => ({ fil, label, ready: metric.value !== null, value: metric.value !== null ? value : "—", detail: metric.value !== null ? detail : missing(metric), landmark });
+    const sri = result.sleepRegularity, is = result.interdailyStability, sjl = result.socialJetlag, cpdSleep = result.sleepTimingDeviation;
+    const eat = result.eatingDuration, ejl = result.eatingJetlag, cpdMeal = result.firstMealDeviation;
+    return [
+      row("sleep", "Régularité du sommeil", sri, `${sri.value} / 100`,
+        `Probabilité d’être dans le même état, endormi ou éveillé, à 24 h d’intervalle. 100 : mêmes horaires chaque jour. Sur ${sri.n} paires de nuits consécutives.`),
+      row("sleep", "Stabilité du motif de sommeil", is, is.value?.toLocaleString("fr-FR"),
+        `Ressemblance de chaque nuit au profil moyen de la période, de 0 à 1. Sur ${is.n} nuits.`),
+      row("sleep", "Écart semaine et week-end, sommeil", sjl, time(sjl.value),
+        `Écart entre le milieu de tes nuits du week-end (${sjl.midFree !== undefined ? R.formatClock(sjl.midFree) : "—"}) et de la semaine (${sjl.midWork !== undefined ? R.formatClock(sjl.midWork) : "—"}).`,
+        "Repère : 1 h 42 en moyenne chez 1 106 adultes de 18 à 25 ans (Zerón-Rugerio et al., 2019)."),
+      row("sleep", "Variation du milieu de la nuit", cpdSleep, time(cpdSleep.value),
+        `Écart moyen combiné à ton heure habituelle (${cpdSleep.reference !== undefined ? R.formatClock(cpdSleep.reference) : "—"}) et à la veille.`),
+      row("food", "Fenêtre des repas", eat, time(eat.value),
+        `De ${eat.start !== undefined ? R.formatClock(eat.start) : "—"} à ${eat.end !== undefined ? R.formatClock(eat.end) : "—"} : intervalle qui contient 95 % de tes repas, compté depuis 4 h. Médiane d’une journée : ${time(eat.dailyMedian)}.`,
+        "Repère : médiane de 14 h 45 chez les adultes suivis par Gill et Panda (2015)."),
+      row("food", "Écart semaine et week-end, repas", ejl, time(ejl.value),
+        "Écart entre le milieu de ta période de repas le week-end et en semaine.",
+        "Repère : 1 h 18 en moyenne dans la cohorte de Zerón-Rugerio et al. (2019)."),
+      row("food", "Variation du premier repas", cpdMeal, time(cpdMeal.value),
+        `Écart moyen combiné à l’heure habituelle de ton premier repas (${cpdMeal.reference !== undefined ? R.formatClock(cpdMeal.reference) : "—"}) et à la veille.`)
+    ];
+  }
+
+  let rhythm;
+  function buildRhythm(after) {
+    const section = element("section", "fil-card fil-rhythm");
+    section.setAttribute("aria-labelledby", "filRhythmTitle");
+    const title = element("h2");
+    title.id = "filRhythmTitle";
+    title.append("Ton ", element("em", "", "rythme."));
+    const lead = element("p", "fil-caption", "Sept mesures de chronobiologie, calculées sur cet appareil à partir des heures que tu as déclarées sur les trente derniers jours. Elles décrivent un rythme : ce ne sont ni des notes ni des conseils.");
+    const grid = element("div", "fil-rhythm-grid");
+    const coverage = element("p", "share-help");
+    const method = element("details", "fil-method");
+    const summary = element("summary", "", "Méthode et sources");
+    const notes = element("ul");
+    for (const text of [
+      "L’heure portée par une entrée de sommeil est lue comme l’heure du réveil. Sans heure déclarée, une saisie faite entre 4 h et 12 h le jour même sert d’estimation.",
+      "Les nuits qui se terminent un samedi ou un dimanche comptent comme jours libres, faute de calendrier de travail.",
+      "Une saisie qui contient plusieurs aliments compte pour un seul repas. Les boissons ne sont pas comptées.",
+      "Chaque mesure attend un minimum de jours avant d’apparaître : au moins une semaine pour la régularité et la fenêtre des repas.",
+      "Ces mesures ne constituent ni un diagnostic ni une recommandation. Pour toute question de santé, adresse-toi à un professionnel."
+    ]) notes.append(element("li", "", text));
+    const sources = element("ol", "fil-sources");
+    for (const [label, href] of SOURCES) {
+      const item = element("li");
+      const link = element("a", "", label);
+      link.href = href;
+      link.rel = "noreferrer";
+      link.target = "_blank";
+      item.append(link);
+      sources.append(item);
+    }
+    method.append(summary, notes, sources);
+    section.append(title, lead, grid, coverage, method);
+    after.after(section);
+    return { grid, coverage };
+  }
+
+  function refreshRhythm() {
+    if (!window.ClairRythme) return;
+    const anchor = document.querySelector("#trendsView .fil-tapestry-card");
+    if (!anchor) return;
+    rhythm ||= buildRhythm(anchor);
+    const result = window.ClairRythme.analyze(journal.get(), { endKey: isoDate(Date.now()), days: TAPESTRY_DAYS });
+    rhythm.grid.replaceChildren(...rhythmRows(result).map(row => {
+      const article = element("article", row.ready ? "fil-metric" : "fil-metric is-pending");
+      const head = element("div", "fil-metric-head");
+      const swatch = element("i", "fil-weave");
+      swatch.dataset.fil = row.fil;
+      swatch.setAttribute("aria-hidden", "true");
+      head.append(swatch, element("h3", "", row.label));
+      article.append(head, element("strong", "", row.value), element("p", "", row.detail));
+      if (row.ready && row.landmark) article.append(element("small", "", row.landmark));
+      return article;
+    }));
+    const { nights, declaredNights, mealDays } = result.coverage;
+    rhythm.coverage.textContent = `Données utilisées : ${plural(nights, "nuit")} (dont ${declaredNights} avec une heure de réveil déclarée), ${plural(mealDays, "jour")} avec repas.`;
+  }
+
   function refresh() {
     try {
       refreshDay();
       dyeTimeline();
       refreshTapestry();
+      refreshRhythm();
     } catch (error) {
       console.warn("Fil : rendu du tissu impossible", error);
     }

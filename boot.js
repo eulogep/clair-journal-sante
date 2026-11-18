@@ -4,7 +4,7 @@
       location.replace("vault.html");
       return;
     }
-    for(const src of ["api-client.js","progress-photos.js","progress-charts.js","ai-summaries.js","barcode-polyfill-loader.js","barcode-scanner.js","app.js","studio.js","fil-loom.js"]){
+    for(const src of ["api-client.js","progress-photos.js","progress-charts.js","ai-summaries.js","barcode-polyfill-loader.js","barcode-scanner.js","app.js","studio.js","rythme.js","fil-loom.js"]){
       const script=document.createElement("script");
       script.async=false;script.src=src;
       script.onerror=()=>{document.getElementById("parserNotice").textContent="Chargement incomplet. Rouvre Clair pour réessayer."};
