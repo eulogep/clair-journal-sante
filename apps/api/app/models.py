@@ -543,6 +543,9 @@ class CloudConnection(Base):
 
 class CloudOAuthState(Base):
     __tablename__ = "cloud_oauth_states"
+    # La migration 0010 crée à la fois cette contrainte et l'index unique ci-dessous ;
+    # les déclarer toutes deux garde le modèle aligné sur le schéma (alembic check).
+    __table_args__ = (UniqueConstraint("state_hash"),)
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uuid4)
     user_id: Mapped[str] = mapped_column(
