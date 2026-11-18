@@ -65,7 +65,7 @@ jobs:
           HAS_TOKEN_SECRET: ${{ secrets.TOKEN_SECRET != '' }}
           HAS_DEEPSEEK: ${{ secrets.DEEPSEEK_API_KEY != '' }}
           HAS_NEON_KEY: ${{ secrets.NEON_API_KEY != '' }}
-          HAS_NEON_PROJECT: ${{ secrets.NEON_PROJECT_ID != '' }}
+          HAS_NEON_PROJECT: ${{ (vars.NEON_PROJECT_ID || secrets.NEON_PROJECT_ID) != '' }}
         run: |
           set -euo pipefail
           if [ "$CONFIRMATION" != "deployer" ]; then
@@ -142,7 +142,7 @@ jobs:
         id: backup
         env:
           NEON_API_KEY: ${{ secrets.NEON_API_KEY }}
-          NEON_PROJECT_ID: ${{ secrets.NEON_PROJECT_ID }}
+          NEON_PROJECT_ID: ${{ vars.NEON_PROJECT_ID || secrets.NEON_PROJECT_ID }}
         run: |
           set -euo pipefail
           name="avant-deploiement-${GITHUB_SHA::7}-${GITHUB_RUN_ID}"
