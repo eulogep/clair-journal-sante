@@ -18,6 +18,12 @@ Le déploiement Azure existe, mais la création des ressources n’est pas encor
 automatisée comme infrastructure as code. Les commandes manuelles doivent donc
 rester documentées, contrôlées et accompagnées d’un plan de retour arrière.
 
+## Déploiement Scaleway
+
+Un déploiement sur Scaleway Serverless Containers (Paris), déclenché à la main par
+le workflow *Deploy Scaleway*, est décrit dans [deployment-scaleway.md](deployment-scaleway.md).
+Il crée automatiquement un point de restauration Neon avant la migration.
+
 ## Principes généraux
 
 Pour un autre hébergement, publier le frontend et l’API derrière un reverse proxy

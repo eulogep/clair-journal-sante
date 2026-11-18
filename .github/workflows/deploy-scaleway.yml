@@ -1,0 +1,350 @@
+# Déploiement de Clair sur Scaleway Serverless Containers (région Paris, fr-par).
+#
+# Lancement manuel uniquement, depuis main, avec une confirmation écrite.
+# Ordre imposé par docs/deployment-production.md :
+#   1. images API et web construites et poussées dans le registre privé Scaleway ;
+#   2. branche de sauvegarde Neon (point de restauration) ;
+#   3. migration Alembic ;
+#   4. API, puis PWA, avec contrôles /health, /ready et des fichiers du thème.
+#
+# Retour arrière : relancer avec image_tag = SHA d'un déploiement précédent.
+# Les migrations étant additives, une image antérieure fonctionne sur le schéma migré ;
+# ce mode ne construit rien et ne migre pas.
+#
+# Les secrets ne sont jamais affichés : GitHub les masque dans les journaux,
+# et aucune étape ne les écrit dans un fichier ni dans le résumé.
+name: Deploy Scaleway
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirmation:
+        description: "Écrire « deployer » pour confirmer le déploiement en production"
+        required: true
+      image_tag:
+        description: "Retour arrière : SHA déjà déployé (laisser vide pour déployer ce commit)"
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-scaleway-production
+  cancel-in-progress: false
+
+env:
+  SCW_CLI_VERSION: "2.65.2"
+  SCW_CLI_SHA256: "184e697e6ab8a8e825be1c5cf61d104341abe3598bb0e20b7a54618cb05231b3"
+  SCW_DEFAULT_REGION: fr-par
+  SCW_DEFAULT_ZONE: fr-par-1
+  # Nom unique dans toute la région Scaleway : surchargeable par la variable SCW_REGISTRY_NAMESPACE.
+  REGISTRY_NAMESPACE: ${{ vars.SCW_REGISTRY_NAMESPACE || 'clair-journal-sante' }}
+  CONTAINER_NAMESPACE: clair
+  API_NAME: clair-api
+  WEB_NAME: clair-web
+
+jobs:
+  deploy:
+    name: Déployer en production
+    runs-on: ubuntu-latest
+    environment: production
+    timeout-minutes: 45
+    if: github.ref == 'refs/heads/main'
+    env:
+      SCW_ACCESS_KEY: ${{ secrets.SCW_ACCESS_KEY }}
+      SCW_SECRET_KEY: ${{ secrets.SCW_SECRET_KEY }}
+      SCW_DEFAULT_PROJECT_ID: ${{ secrets.SCW_DEFAULT_PROJECT_ID }}
+      SCW_DEFAULT_ORGANIZATION_ID: ${{ secrets.SCW_DEFAULT_ORGANIZATION_ID }}
+      ROLLBACK_TAG: ${{ github.event.inputs.image_tag }}
+    steps:
+      - name: Vérifier la confirmation et les secrets requis
+        env:
+          CONFIRMATION: ${{ github.event.inputs.confirmation }}
+          HAS_DATABASE_URL: ${{ secrets.DATABASE_URL != '' }}
+          HAS_TOKEN_SECRET: ${{ secrets.TOKEN_SECRET != '' }}
+          HAS_DEEPSEEK: ${{ secrets.DEEPSEEK_API_KEY != '' }}
+          HAS_NEON_KEY: ${{ secrets.NEON_API_KEY != '' }}
+          HAS_NEON_PROJECT: ${{ secrets.NEON_PROJECT_ID != '' }}
+        run: |
+          set -euo pipefail
+          if [ "$CONFIRMATION" != "deployer" ]; then
+            echo "::error::Confirmation absente : écrire « deployer » pour lancer le déploiement."
+            exit 1
+          fi
+          missing=()
+          [ -n "$SCW_ACCESS_KEY" ] || missing+=(SCW_ACCESS_KEY)
+          [ -n "$SCW_SECRET_KEY" ] || missing+=(SCW_SECRET_KEY)
+          [ -n "$SCW_DEFAULT_PROJECT_ID" ] || missing+=(SCW_DEFAULT_PROJECT_ID)
+          [ -n "$SCW_DEFAULT_ORGANIZATION_ID" ] || missing+=(SCW_DEFAULT_ORGANIZATION_ID)
+          [ "$HAS_DATABASE_URL" = "true" ] || missing+=(DATABASE_URL)
+          [ "$HAS_TOKEN_SECRET" = "true" ] || missing+=(TOKEN_SECRET)
+          [ "$HAS_DEEPSEEK" = "true" ] || missing+=(DEEPSEEK_API_KEY)
+          if [ -z "$ROLLBACK_TAG" ]; then
+            [ "$HAS_NEON_KEY" = "true" ] || missing+=(NEON_API_KEY)
+            [ "$HAS_NEON_PROJECT" = "true" ] || missing+=(NEON_PROJECT_ID)
+          fi
+          if [ ${#missing[@]} -gt 0 ]; then
+            echo "::error::Secrets GitHub manquants : ${missing[*]}"
+            exit 1
+          fi
+          if [ -n "$ROLLBACK_TAG" ] && ! [[ "$ROLLBACK_TAG" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::image_tag doit être un SHA Git complet (40 caractères hexadécimaux)."
+            exit 1
+          fi
+
+      - uses: actions/checkout@v4
+
+      - name: Installer la CLI Scaleway (version fixée, empreinte vérifiée)
+        run: |
+          set -euo pipefail
+          curl -fsSL -o scw "https://github.com/scaleway/scaleway-cli/releases/download/v${SCW_CLI_VERSION}/scaleway-cli_${SCW_CLI_VERSION}_linux_amd64"
+          echo "${SCW_CLI_SHA256}  scw" | sha256sum --check --strict
+          chmod +x scw
+          sudo mv scw /usr/local/bin/scw
+          scw version
+
+      - name: Choisir l'étiquette des images
+        id: tag
+        run: |
+          set -euo pipefail
+          echo "value=${ROLLBACK_TAG:-$GITHUB_SHA}" >> "$GITHUB_OUTPUT"
+
+      - name: Préparer le registre privé
+        id: registry
+        run: |
+          set -euo pipefail
+          endpoint=$(scw registry namespace list name="$REGISTRY_NAMESPACE" -o json | jq -r --arg n "$REGISTRY_NAMESPACE" '[.[] | select(.name == $n)][0].endpoint // empty')
+          if [ -z "$endpoint" ]; then
+            if [ -n "$ROLLBACK_TAG" ]; then
+              echo "::error::Aucun registre « $REGISTRY_NAMESPACE » : impossible de revenir à une image."
+              exit 1
+            fi
+            endpoint=$(scw registry namespace create name="$REGISTRY_NAMESPACE" is-public=false -o json | jq -r .endpoint)
+          fi
+          echo "endpoint=$endpoint" >> "$GITHUB_OUTPUT"
+          printf '%s' "$SCW_SECRET_KEY" | docker login "${endpoint%%/*}" -u nologin --password-stdin
+
+      - name: Construire et pousser les images
+        if: env.ROLLBACK_TAG == ''
+        env:
+          ENDPOINT: ${{ steps.registry.outputs.endpoint }}
+          TAG: ${{ steps.tag.outputs.value }}
+        run: |
+          set -euo pipefail
+          docker build --platform linux/amd64 -t "$ENDPOINT/clair-api:$TAG" apps/api
+          docker build --platform linux/amd64 -f Dockerfile.web -t "$ENDPOINT/clair-web:$TAG" .
+          docker push "$ENDPOINT/clair-api:$TAG"
+          docker push "$ENDPOINT/clair-web:$TAG"
+
+      - name: Créer le point de restauration Neon
+        if: env.ROLLBACK_TAG == ''
+        id: backup
+        env:
+          NEON_API_KEY: ${{ secrets.NEON_API_KEY }}
+          NEON_PROJECT_ID: ${{ secrets.NEON_PROJECT_ID }}
+        run: |
+          set -euo pipefail
+          name="avant-deploiement-${GITHUB_SHA::7}-${GITHUB_RUN_ID}"
+          response=$(curl -fsS -X POST "https://console.neon.tech/api/v2/projects/${NEON_PROJECT_ID}/branches" \
+            -H "Authorization: Bearer ${NEON_API_KEY}" -H "Content-Type: application/json" \
+            -d "{\"branch\":{\"name\":\"${name}\"}}")
+          branch_id=$(printf '%s' "$response" | jq -r '.branch.id // empty')
+          if [ -z "$branch_id" ]; then
+            echo "::error::La branche de sauvegarde Neon n'a pas été créée : déploiement interrompu avant toute migration."
+            exit 1
+          fi
+          echo "name=$name" >> "$GITHUB_OUTPUT"
+          echo "id=$branch_id" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/setup-python@v5
+        if: env.ROLLBACK_TAG == ''
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: apps/api/requirements.txt
+
+      - name: Migrer la base (Alembic)
+        if: env.ROLLBACK_TAG == ''
+        working-directory: apps/api
+        env:
+          APP_ENV: migration
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+        run: |
+          set -euo pipefail
+          pip install --quiet -r requirements.txt
+          echo "Révision avant migration :"
+          alembic current
+          alembic upgrade head
+          echo "Révision après migration :"
+          alembic current
+
+      - name: Préparer l'espace de conteneurs et récupérer les adresses
+        id: ns
+        run: |
+          set -euo pipefail
+          ns=$(scw container namespace list name="$CONTAINER_NAMESPACE" -o json | jq -r --arg n "$CONTAINER_NAMESPACE" '[.[] | select(.name == $n)][0].id // empty')
+          if [ -z "$ns" ]; then
+            ns=$(scw container namespace create name="$CONTAINER_NAMESPACE" -o json | jq -r .id)
+            for _ in $(seq 1 60); do
+              status=$(scw container namespace get "$ns" -o json | jq -r .status)
+              [ "$status" = "ready" ] && break
+              sleep 5
+            done
+          fi
+          echo "id=$ns" >> "$GITHUB_OUTPUT"
+
+      - name: Créer les conteneurs absents
+        id: containers
+        env:
+          NS: ${{ steps.ns.outputs.id }}
+          ENDPOINT: ${{ steps.registry.outputs.endpoint }}
+          TAG: ${{ steps.tag.outputs.value }}
+        run: |
+          set -euo pipefail
+          find_container() {
+            scw container container list namespace-id="$NS" name="$1" -o json | jq -r --arg n "$1" '[.[] | select(.name == $n)][0].id // empty'
+          }
+          api=$(find_container "$API_NAME")
+          if [ -z "$api" ]; then
+            api=$(scw container container create namespace-id="$NS" name="$API_NAME" \
+              image="$ENDPOINT/clair-api:$TAG" port=8000 min-scale=0 max-scale=1 \
+              memory-limit-bytes=1073741824 https-connections-only=true privacy=public \
+              description="API Clair" -o json | jq -r .id)
+          fi
+          web=$(find_container "$WEB_NAME")
+          if [ -z "$web" ]; then
+            web=$(scw container container create namespace-id="$NS" name="$WEB_NAME" \
+              image="$ENDPOINT/clair-web:$TAG" port=8080 min-scale=0 max-scale=1 \
+              memory-limit-bytes=268435456 https-connections-only=true privacy=public \
+              description="PWA Clair" -o json | jq -r .id)
+          fi
+          api_domain=$(scw container container get "$api" -o json | jq -r .domain_name)
+          web_domain=$(scw container container get "$web" -o json | jq -r .domain_name)
+          {
+            echo "api_id=$api"
+            echo "web_id=$web"
+            echo "api_domain=$api_domain"
+            echo "web_domain=$web_domain"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Déployer l'API
+        env:
+          API_ID: ${{ steps.containers.outputs.api_id }}
+          API_DOMAIN: ${{ steps.containers.outputs.api_domain }}
+          WEB_DOMAIN: ${{ steps.containers.outputs.web_domain }}
+          ENDPOINT: ${{ steps.registry.outputs.endpoint }}
+          TAG: ${{ steps.tag.outputs.value }}
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          TOKEN_SECRET: ${{ secrets.TOKEN_SECRET }}
+          DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
+        run: |
+          set -euo pipefail
+          scw container container update "$API_ID" \
+            image="$ENDPOINT/clair-api:$TAG" port=8000 min-scale=0 max-scale=1 \
+            memory-limit-bytes=1073741824 https-connection-only=true \
+            environment-variables.APP_ENV=production \
+            environment-variables.PUBLIC_WEB_URL="https://$WEB_DOMAIN" \
+            environment-variables.ALLOWED_ORIGINS="https://$WEB_DOMAIN" \
+            environment-variables.ALLOWED_HOSTS="$API_DOMAIN,$WEB_DOMAIN" \
+            environment-variables.OPEN_FOOD_FACTS_USER_AGENT="Clair/2.0 (+https://$WEB_DOMAIN)" \
+            environment-variables.ONEDRIVE_ENABLED=false \
+            secret-environment-variables.DATABASE_URL="$DATABASE_URL" \
+            secret-environment-variables.TOKEN_SECRET="$TOKEN_SECRET" \
+            secret-environment-variables.DEEPSEEK_API_KEY="$DEEPSEEK_API_KEY" \
+            -o json > /dev/null
+          scw container container redeploy "$API_ID" -o json > /dev/null || true
+          sleep 20
+          for _ in $(seq 1 90); do
+            status=$(scw container container get "$API_ID" -o json | jq -r .status)
+            case "$status" in
+              ready) break ;;
+              error) echo "::error::Le conteneur API est en erreur."; scw container container get "$API_ID" -o json | jq -r '.error_message // empty'; exit 1 ;;
+            esac
+            sleep 10
+          done
+          [ "$status" = "ready" ] || { echo "::error::L'API n'est pas prête après 15 minutes."; exit 1; }
+
+      - name: Contrôler l'API
+        env:
+          API_DOMAIN: ${{ steps.containers.outputs.api_domain }}
+        run: |
+          set -euo pipefail
+          check() {
+            for _ in $(seq 1 12); do
+              body=$(curl -fsS -m 30 "https://$API_DOMAIN$1" || true)
+              if printf '%s' "$body" | jq -e --arg s "$2" '.status == $s' > /dev/null 2>&1; then
+                echo "$1 : $2"
+                return 0
+              fi
+              sleep 10
+            done
+            echo "::error::$1 ne répond pas « $2 » : $body"
+            return 1
+          }
+          check /health ok
+          check /ready ready
+
+      - name: Déployer la PWA
+        env:
+          WEB_ID: ${{ steps.containers.outputs.web_id }}
+          API_DOMAIN: ${{ steps.containers.outputs.api_domain }}
+          ENDPOINT: ${{ steps.registry.outputs.endpoint }}
+          TAG: ${{ steps.tag.outputs.value }}
+        run: |
+          set -euo pipefail
+          scw container container update "$WEB_ID" \
+            image="$ENDPOINT/clair-web:$TAG" port=8080 min-scale=0 max-scale=1 \
+            memory-limit-bytes=268435456 https-connection-only=true \
+            environment-variables.CLAIR_API_HOST="$API_DOMAIN" \
+            -o json > /dev/null
+          scw container container redeploy "$WEB_ID" -o json > /dev/null || true
+          sleep 20
+          for _ in $(seq 1 90); do
+            status=$(scw container container get "$WEB_ID" -o json | jq -r .status)
+            case "$status" in
+              ready) break ;;
+              error) echo "::error::Le conteneur web est en erreur."; scw container container get "$WEB_ID" -o json | jq -r '.error_message // empty'; exit 1 ;;
+            esac
+            sleep 10
+          done
+          [ "$status" = "ready" ] || { echo "::error::La PWA n'est pas prête après 15 minutes."; exit 1; }
+
+      - name: Contrôler la PWA publiée
+        env:
+          WEB_DOMAIN: ${{ steps.containers.outputs.web_domain }}
+        run: |
+          set -euo pipefail
+          base="https://$WEB_DOMAIN"
+          for _ in $(seq 1 12); do curl -fsS -m 30 -o /dev/null "$base/" && break; sleep 10; done
+          curl -fsS -m 30 "$base/" | grep -q 'theme-fil.css' || { echo "::error::index.html ne charge pas le thème Fil."; exit 1; }
+          for path in theme-fil.css fil-loom.js rythme.js assets/fonts/anybody.woff2 icon.svg service-worker.js; do
+            code=$(curl -s -m 30 -o /dev/null -w '%{http_code}' "$base/$path")
+            [ "$code" = "200" ] || { echo "::error::$path répond $code"; exit 1; }
+            echo "$path : 200"
+          done
+          curl -fsS -m 30 "$base/ready" | jq -e '.status == "ready"' > /dev/null || { echo "::error::/ready via la PWA ne répond pas « ready »."; exit 1; }
+          headers=$(curl -fsSI -m 30 "$base/")
+          printf '%s' "$headers" | grep -qi '^content-security-policy:' || { echo "::error::En-tête CSP absent."; exit 1; }
+          echo "Proxy /ready et en-têtes de sécurité : OK"
+
+      - name: Résumé du déploiement
+        if: always()
+        env:
+          WEB_DOMAIN: ${{ steps.containers.outputs.web_domain }}
+          API_DOMAIN: ${{ steps.containers.outputs.api_domain }}
+          TAG: ${{ steps.tag.outputs.value }}
+          BACKUP: ${{ steps.backup.outputs.name }}
+        run: |
+          {
+            echo "## Déploiement Scaleway"
+            echo ""
+            echo "| Élément | Valeur |"
+            echo "|---|---|"
+            echo "| PWA | https://${WEB_DOMAIN:-—} |"
+            echo "| API | https://${API_DOMAIN:-—}/health |"
+            echo "| Images | \`$TAG\` |"
+            echo "| Point de restauration Neon | ${BACKUP:-aucun (retour arrière)} |"
+            echo ""
+            echo "Retour arrière : relancer ce workflow avec \`image_tag\` = SHA d'un déploiement précédent."
+          } >> "$GITHUB_STEP_SUMMARY"
