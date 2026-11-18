@@ -19,6 +19,7 @@ ASSETS = {
     "styles.css",
     "share.css",
     "mobile.css",
+    "theme-fil.css",
     "api-client.js",
     "barcode-polyfill-loader.js",
     "barcode-scanner.js",
@@ -27,6 +28,8 @@ ASSETS = {
     "ai-summaries.js",
     "app.js",
     "studio.js",
+    "rythme.js",
+    "fil-loom.js",
     "vault.html",
     "vault.js",
     "boot.js",
@@ -44,6 +47,8 @@ FONT_ASSETS = {
     "figtree.woff2",
     "instrument-serif.woff2",
     "instrument-serif-italic.woff2",
+    "anybody.woff2",
+    "martian-mono.woff2",
 }
 FORWARDED_REQUEST_HEADERS = {
     "authorization",
