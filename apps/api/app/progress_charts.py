@@ -131,7 +131,7 @@ def read_progress_charts(
     values: dict[Metric, dict[date, list[float]]] = defaultdict(
         lambda: defaultdict(list)
     )
-    category_metrics = {
+    category_metrics: dict[str, dict[str, Metric]] = {
         "food": {
             "calories": "calories",
             "protein": "protein",
@@ -143,11 +143,16 @@ def read_progress_charts(
         "activity": {"minutes": "activity"},
         "weight": {"kg": "weight"},
     }
+    incomplete = set()
     for entry in entries:
         day_date = day_by_id[entry.day_id].date
         entry_values = entry.values or {}
         for key, metric in category_metrics.get(entry.category, {}).items():
             value = numeric(entry_values.get(key))
+            if entry.category == "food" and entry_values.get("grams") is None and entry_values.get("confidence") == "très faible":
+                value = None
+            if value is None and METRICS[metric][2] == "sum":
+                incomplete.add((metric, day_date))
             if metric in allowed and value is not None:
                 add_value(values, metric, day_date, value)
         if entry.category == "wellbeing" and "energy" in allowed:
@@ -199,7 +204,7 @@ def read_progress_charts(
         for day_date in dates:
             samples = values[metric].get(day_date, [])
             value = None
-            if samples:
+            if samples and (metric, day_date) not in incomplete:
                 if aggregation == "latest":
                     value = samples[-1]
                 elif aggregation == "average":

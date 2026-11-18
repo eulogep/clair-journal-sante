@@ -473,6 +473,10 @@ class TaskCompletion(Base):
 class CoachComment(Base):
     __tablename__ = "coach_comments"
 
+    reply_to: Mapped[str | None] = mapped_column(ForeignKey("coach_comments.id", ondelete="CASCADE"))
+
+    entry_id: Mapped[str | None] = mapped_column(ForeignKey("entries.id", ondelete="CASCADE"))
+
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uuid4)
     coach_id: Mapped[str] = mapped_column(
         ForeignKey("users.id", ondelete="CASCADE"), index=True

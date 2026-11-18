@@ -1,7 +1,7 @@
 import secrets
 import time
 from contextlib import asynccontextmanager
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from typing import Annotated
 
 from fastapi import (
@@ -16,7 +16,8 @@ from fastapi import (
     status,
 )
 from fastapi.middleware.cors import CORSMiddleware
-from sqlalchemy import select, text
+from sqlalchemy import delete, select, text, update
+from starlette.responses import JSONResponse
 from sqlalchemy.exc import IntegrityError
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
@@ -120,7 +121,7 @@ from .services import (
 settings = get_settings()
 # Révision Alembic attendue par ce code. En production, /ready refuse le trafic
 # tant que la base n'a pas été migrée (les migrations sont appliquées à la main).
-SCHEMA_REVISION = "0011_credentials_changed_at"
+SCHEMA_REVISION = "0012_comment_entry"
 DUMMY_PASSWORD_HASH = hash_password("invalid-password-used-only-for-timing")
 
 
@@ -133,7 +134,7 @@ async def lifespan(_: FastAPI):
 
 app = FastAPI(
     title="Clair Health Journal API",
-    version="1.11.0",
+    version="2.0.0",
     description="API privée du journal Clair. Elle n’effectue aucun diagnostic médical.",
     contact={"name": "Euloge Junior MABIALA"},
     lifespan=lifespan,
@@ -167,6 +168,13 @@ app.include_router(goals_comments_router)
 app.include_router(cloud_photos_router)
 app.include_router(progress_charts_router)
 app.include_router(ai_summaries_router)
+
+
+@app.get("/metrics", include_in_schema=False)
+def process_metrics() -> Response:
+    count = getattr(app.state, "responses", 0)
+    return Response(f"# TYPE clair_responses_total counter\nclair_responses_total {count}\n",
+                    media_type="text/plain; version=0.0.4")
 
 
 @app.get("/health")
@@ -387,19 +395,15 @@ def change_password(
 
 
 @app.get("/v1/days", response_model=list[DayResponse])
-def list_days(db: DbSession, user: CurrentUser, limit: int = 30) -> list[DayResponse]:
+def list_days(db: DbSession, user: CurrentUser, response: Response, limit: int = 30, before: date | None = None) -> list[DayResponse]:
     safe_limit = max(1, min(limit, 100))
-    days = (
-        db.scalars(
-            select(Day)
-            .where(Day.user_id == user.id)
-            .order_by(Day.date.desc())
-            .limit(safe_limit)
-        )
-        .unique()
-        .all()
-    )
-    return [day_response(day) for day in days]
+    query = select(Day).where(Day.user_id == user.id)
+    if before is not None:
+        query = query.where(Day.date < before)
+    days = db.scalars(query.order_by(Day.date.desc()).limit(safe_limit + 1)).unique().all()
+    if len(days) > safe_limit:
+        response.headers["X-Next-Before"] = days[safe_limit - 1].date.isoformat()
+    return [day_response(day) for day in days[:safe_limit]]
 
 
 @app.get("/v1/days/{day_date}", response_model=DayResponse)
@@ -498,7 +502,7 @@ def create_entry(
 @app.patch("/v1/entries/{entry_id}", response_model=EntryResponse)
 def update_entry(
     entry_id: str, payload: EntryUpdate, db: DbSession, user: CurrentUser
-) -> EntryResponse:
+) -> EntryResponse | JSONResponse:
     entry = get_owned_entry(db, user.id, entry_id)
     if day_is_locked(entry.day):
         raise HTTPException(
@@ -506,9 +510,24 @@ def update_entry(
             detail="Ce rapport doit être rouvert avant modification",
         )
     before = entry_snapshot(entry)
-    for key, value in payload.model_dump(exclude_unset=True).items():
-        setattr(entry, key, value)
-    db.flush()
+    changes = payload.model_dump(exclude_unset=True, exclude={"expected_updated_at"})
+    if any(changes.get(key, "") is None for key in ("title", "source", "values", "estimated")):
+        raise HTTPException(status_code=422, detail="Champ obligatoire vide")
+    statement = update(Entry).where(Entry.id == entry.id, Entry.user_id == user.id)
+    if payload.expected_updated_at is not None:
+        statement = statement.where(Entry.updated_at == payload.expected_updated_at)
+    applied = db.scalar(
+        statement.values(**changes, updated_at=utcnow()).returning(Entry.id)
+        .execution_options(synchronize_session=False)
+    )
+    if applied is None:
+        db.rollback()
+        current = get_owned_entry(db, user.id, entry_id)
+        return JSONResponse(status_code=409, content={
+            "detail": "entry_conflict",
+            "server_entry": EntryResponse.model_validate(current).model_dump(mode="json"),
+        })
+    db.refresh(entry)
     write_audit(db, user.id, "update", entry, before, entry_snapshot(entry))
     db.commit()
     db.refresh(entry)
@@ -516,7 +535,7 @@ def update_entry(
 
 
 @app.delete("/v1/entries/{entry_id}", status_code=status.HTTP_204_NO_CONTENT)
-def delete_entry(entry_id: str, db: DbSession, user: CurrentUser) -> Response:
+def delete_entry(entry_id: str, db: DbSession, user: CurrentUser, expected_updated_at: datetime | None = None) -> Response:
     entry = get_owned_entry(db, user.id, entry_id)
     if day_is_locked(entry.day):
         raise HTTPException(
@@ -525,7 +544,12 @@ def delete_entry(entry_id: str, db: DbSession, user: CurrentUser) -> Response:
         )
     before = entry_snapshot(entry)
     write_audit(db, user.id, "delete", entry, before, None)
-    db.delete(entry)
+    statement = delete(Entry).where(Entry.id == entry.id, Entry.user_id == user.id)
+    if expected_updated_at is not None:
+        statement = statement.where(Entry.updated_at == expected_updated_at)
+    if db.scalar(statement.returning(Entry.id)) is None:
+        db.rollback()
+        raise HTTPException(status_code=409, detail="entry_conflict")
     db.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
@@ -741,6 +765,8 @@ def calculate_food_portion(
         protein_g=scaled(product.protein_100g),
         carbohydrates_g=scaled(product.carbohydrates_100g),
         fat_g=scaled(product.fat_100g),
+        sodium_mg=scaled(product.sodium_mg_100g),
+        calcium_mg=scaled(product.calcium_mg_100g),
         fiber_g=scaled(product.fiber_100g),
         confidence="medium" if product.data_quality == "complete" else "low",
     )

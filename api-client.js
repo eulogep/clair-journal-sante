@@ -233,11 +233,14 @@
     async listReportComments(reportId) {
       return request(`/v1/reports/${encodeURIComponent(reportId)}/comments`);
     },
-    async createReportComment(reportId, body) {
+    async createReportComment(reportId, body, entryId=null) {
       return request(`/v1/reports/${encodeURIComponent(reportId)}/comments`, {
         method: "POST",
-        body: JSON.stringify({ body })
+        body: JSON.stringify({ body, entry_id:entryId })
       });
+    },
+    async replyToComment(commentId, body) {
+      return request(`/v1/comments/${encodeURIComponent(commentId)}/replies`,{method:"POST",body:JSON.stringify({body})});
     },
     async updateReportComment(commentId, body) {
       return request(`/v1/comments/${encodeURIComponent(commentId)}`, {
@@ -299,7 +302,18 @@
       sessionStorage.removeItem(TOKEN_KEY);
       sessionStorage.removeItem(EMAIL_KEY);
     },
-    async listDays(limit = 100) { return request(`/v1/days?limit=${limit}`); },
+    async listDays(limit = 100) {
+      const days = [];
+      let before = "";
+      while (true) {
+        const page = await request(`/v1/days?limit=${limit}${before ? "&before="+encodeURIComponent(before) : ""}`);
+        days.push(...page);
+        if(page.length < limit) return days;
+        const next = page.at(-1).date;
+        if(!next || (before && next >= before)) throw new Error("Pagination du journal incohérente");
+        before = next;
+      }
+    },
     async getDay(date) { return request(`/v1/days/${date}`); },
     async setDayStatus(date, status) {
       return request(`/v1/days/${date}/status`, { method: "PUT", body: JSON.stringify({ status }) });
@@ -358,6 +372,7 @@
       return request(`/v1/entries/${remoteId}`, {
         method: "PATCH",
         body: JSON.stringify({
+          expected_updated_at: entry.remoteVersion,
           title: entry.title,
           source: entry.source,
           values: entry.values || {},
@@ -366,7 +381,7 @@
         })
       });
     },
-    async deleteEntry(remoteId) { return request(`/v1/entries/${remoteId}`, { method: "DELETE" }); },
+    async deleteEntry(remoteId, version) { return request(`/v1/entries/${remoteId}${version?"?expected_updated_at="+encodeURIComponent(version):""}`, { method: "DELETE" }); },
     async getProduct(code) { return request(`/v1/foods/barcode/${encodeURIComponent(code)}`); },
     async searchFoods(query) { return request(`/v1/foods/search?q=${encodeURIComponent(query)}`); },
     async listFavoriteFoods() { return request("/v1/foods/favorites"); },

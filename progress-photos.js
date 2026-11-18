@@ -8,6 +8,7 @@
     scale: "Balance", other: "Autre"
   };
   let context = null;
+  let queueEpoch = 0;
   let cloudStatus = null;
   let photos = [];
   let objectUrls = new Map();
@@ -31,10 +32,9 @@
     return new Promise((resolve, reject) => {
       const transaction = database.transaction(STORE_NAME, mode === "getAll" ? "readonly" : "readwrite");
       const store = transaction.objectStore(STORE_NAME);
-      const request = mode === "put" ? store.put(value) : mode === "delete" ? store.delete(value) : store.getAll();
-      request.onsuccess = () => resolve(request.result);
-      request.onerror = () => reject(request.error);
-      transaction.oncomplete = () => database.close();
+      const request = mode === "put" ? store.put(value) : mode === "delete" ? store.delete(value) : mode === "clear" ? store.clear() : store.getAll();
+      transaction.oncomplete = () => { database.close(); resolve(request.result); };
+      transaction.onabort = () => { database.close(); reject(transaction.error || new Error("Écriture photo interrompue")); };
     });
   }
 
@@ -79,6 +79,7 @@
   }
 
   async function queuePhoto(file) {
+    const epoch=queueEpoch;
     if (!file || context?.role !== "student") return;
     if (!/^image\/(jpeg|png|webp)$/.test(file.type)) {
       setUploadMessage("Choisis une image JPEG, PNG ou WebP.", true);
@@ -87,6 +88,7 @@
     setUploadMessage("Préparation locale de la photo…");
     try {
       const blob = await compressPhoto(file);
+      if(epoch!==queueEpoch)return;
       await savePending({
         localClientId: uuid(),
         ownerId: context.id,
@@ -115,14 +117,17 @@
   }
 
   async function syncQueue() {
+    const epoch=queueEpoch;
     const queue = await updateQueueStatus();
     if (!queue.length || !navigator.onLine || !ClairApi.isAuthenticated() || !cloudStatus?.connected) return;
     for (const record of queue) {
+      if(epoch!==queueEpoch)return;
       try {
         const uploaded = await ClairApi.uploadProgressPhoto(record.blob, record);
         if (record.note) await ClairApi.updateProgressPhotoNote(uploaded.id, record.note);
         await removePending(record.localClientId);
       } catch (error) {
+        if(epoch!==queueEpoch)return;
         record.lastError = error.message;
         await savePending(record);
         setUploadMessage(error.message === "API_INDISPONIBLE" ? "Envoi reporté : le serveur est indisponible." : error.message, true);
@@ -384,5 +389,8 @@
       ? "OneDrive est connecté."
       : "La connexion OneDrive n’a pas abouti.";
   }
-  window.ClairPhotos = { load, syncQueue };
+  async function clearPending(){
+    queueEpoch++;await queueOperation("clear");$("photoQueueStatus").textContent="";
+  }
+  window.ClairPhotos = { load, syncQueue, clearPending };
 })();

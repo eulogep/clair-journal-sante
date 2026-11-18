@@ -19,6 +19,8 @@ NUTRIENT_KEYS = {
     "protein_g": "protein_100g",
     "carbohydrates_g": "carbohydrates_100g",
     "fat_g": "fat_100g",
+    "sodium_mg": "sodium_mg_100g",
+    "calcium_mg": "calcium_mg_100g",
     "fiber_g": "fiber_100g",
 }
 

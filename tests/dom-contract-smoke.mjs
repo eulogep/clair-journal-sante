@@ -14,8 +14,10 @@ const missingIds = [...new Set(referencedIds)].filter(id =>
 );
 
 assert.deepEqual(missingIds, []);
-assert.ok(html.indexOf('src="barcode-polyfill-loader.js"') < html.indexOf('src="barcode-scanner.js"'));
-assert.ok(html.indexOf('src="barcode-scanner.js"') < html.indexOf('src="app.js"'));
+const boot = fs.readFileSync(new URL("../boot.js", import.meta.url), "utf8");
+assert.ok(html.includes('src="boot.js"'));
+assert.ok(boot.indexOf('"barcode-polyfill-loader.js"') < boot.indexOf('"barcode-scanner.js"'));
+assert.ok(boot.indexOf('"barcode-scanner.js"') < boot.indexOf('"app.js"'));
 assert.ok(worker.includes('"./barcode-polyfill-loader.js"'));
 assert.ok(worker.includes('"./barcode-scanner.js"'));
 assert.ok(worker.includes('"./mobile.css"'));

@@ -230,6 +230,7 @@ class EntryCreate(BaseModel):
 
 
 class EntryUpdate(BaseModel):
+    expected_updated_at: datetime | None = None
     title: str | None = Field(default=None, min_length=1, max_length=500)
     source: str | None = Field(default=None, min_length=1, max_length=10_000)
     values: dict[str, Any] | None = None
@@ -258,6 +259,7 @@ class EntryResponse(BaseModel):
 
 
 class DailyTotals(BaseModel):
+    coverage: dict[str, Literal["missing", "partial", "complete"]] = Field(default_factory=dict)
     calories_estimated: float = 0
     protein_g: float = 0
     carbohydrates_g: float = 0
@@ -303,6 +305,8 @@ class ProductResponse(BaseModel):
     carbohydrates_100g: float | None = None
     fat_100g: float | None = None
     fiber_100g: float | None = None
+    sodium_mg_100g: float | None = None
+    calcium_mg_100g: float | None = None
     data_quality: Literal["complete", "partial", "missing"]
     source: str = "Open Food Facts"
     stale: bool = False
@@ -328,6 +332,8 @@ class PortionResponse(BaseModel):
     carbohydrates_g: float | None
     fat_g: float | None
     fiber_g: float | None
+    sodium_mg: float | None = None
+    calcium_mg: float | None = None
     confidence: Literal["medium", "low"]
     source: str = "Open Food Facts"
 
@@ -377,6 +383,8 @@ class RecipeNutrition(BaseModel):
     carbohydrates_g: float | None
     fat_g: float | None
     fiber_g: float | None
+    sodium_mg: float | None = None
+    calcium_mg: float | None = None
 
 
 class RecipeResponse(BaseModel):
@@ -404,6 +412,8 @@ class RecipePortionResponse(BaseModel):
     carbohydrates_g: float | None
     fat_g: float | None
     fiber_g: float | None
+    sodium_mg: float | None = None
+    calcium_mg: float | None = None
     confidence: Literal["medium", "low"]
 
 
@@ -617,11 +627,15 @@ class CoachStudentRelationshipResponse(BaseModel):
     updated_at: datetime
 
 
+class CoachReportEntry(PublicShareEntry):
+    id: str
+
+
 class CoachDayResponse(BaseModel):
     id: str
     date: date
     status: Literal["draft", "completed", "reviewed", "reopened"]
-    entries: list[PublicShareEntry]
+    entries: list[CoachReportEntry]
     totals: DailyTotals
     completed_at: datetime | None
     reviewed_at: datetime | None
@@ -829,6 +843,7 @@ class GoalResponse(BaseModel):
 
 
 class CoachCommentWrite(BaseModel):
+    entry_id: str | None = Field(default=None, max_length=36)
     model_config = ConfigDict(extra="forbid")
 
     body: str = Field(min_length=1, max_length=4000)
@@ -843,6 +858,8 @@ class CoachCommentWrite(BaseModel):
 
 
 class CoachCommentResponse(BaseModel):
+    reply_to: str | None = None
+    entry_id: str | None = None
     id: str
     coach_id: str
     student_id: str

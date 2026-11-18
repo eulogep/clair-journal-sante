@@ -43,6 +43,7 @@ assert.equal(isIntercepted("https://clair.example/v1/me"), false);
 assert.equal(isIntercepted("https://clair.example/health"), false);
 assert.equal(isIntercepted("https://api.deepseek.com/v1/models"), false);
 assert.equal(isIntercepted("https://clair.example/app.js"), true);
+assert.equal(isIntercepted("https://clair.example/assets/fonts/figtree.woff2"), true);
 assert.equal(isIntercepted("https://clair.example/", "navigate"), true);
 
 console.log("Service worker cache-boundary smoke tests passed.");

@@ -226,3 +226,22 @@ function createHarness(initialStore, api) {
 }
 
 console.log("Sync concurrency smoke tests passed.");
+
+// A stale write retains the latest local draft, even if edited during the rejected request.
+{
+  const local=entry("local",{remoteId:"remote",remoteVersion:"2026-07-25",syncState:"dirty"});
+  const server={id:"remote",category:"note",title:"Version distante",source:"",values:{},updated_at:"2026-07-26"};
+  const day={date:DAY,status:"draft",entries:[server]};
+  const harness=createHarness({days:{[DAY]:{date:DAY,status:"draft",entries:[local]}}},()=>({
+    async updateEntry(){
+      const store=harness.read();store.days[DAY].entries[0].title="Dernière saisie locale";
+      harness.context.saveStore(store);
+      throw Object.assign(new Error("entry_conflict"),{status:409});
+    },
+    async getDay(){return day},
+    async listDays(){return [day]}
+  }));
+  await harness.context.syncAllForTest({silent:true});
+  assert.equal(harness.read().days[DAY].entries[0].title,server.title);
+  assert.equal(harness.read().conflicts[0].entry.title,"Dernière saisie locale");
+}

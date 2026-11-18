@@ -1,0 +1,63 @@
+{
+  "status": "passed",
+  "runtime": {
+    "node_version": "24.22.3",
+    "rea_version": "6.9.0",
+    "invocation_source": "local-node_modules"
+  },
+  "steps": {
+    "audit_release_exposure": {
+      "status": "passed",
+      "exit_code": 0,
+      "evidence_id": "ev_b5afd0c63a254772734c9ca43bd1da95a26bb34423cbb435a0a8bc2c99b2f5d3",
+      "summary": {
+        "by_status": {
+          "exposed": 0,
+          "not_observed": 3,
+          "not_applicable": 3,
+          "unknown": 6,
+          "not_assessed": 3
+        },
+        "by_severity": {
+          "high": 0,
+          "medium": 0,
+          "low": 0,
+          "info": 0
+        },
+        "highest_exposed_severity": null,
+        "no_exposure_observed_in_assessed_checks": true
+      }
+    },
+    "analyze_javascript_application": {
+      "status": "passed",
+      "exit_code": 0,
+      "evidence_id": "ev_eed5492f8a5656bf8de4a46773522e0585c1c58f5b1088b9637deac23cedf4c7",
+      "statistics": {
+        "relevant_files": 15,
+        "nested_asar_containers": 0,
+        "text_bytes_read": 258590,
+        "invalid_utf8_files": 0,
+        "parsed_javascript_files": 13,
+        "skipped_javascript_files": 0,
+        "visited_ast_nodes": 39564,
+        "findings": 97,
+        "modules": 0,
+        "parse_failures": 0
+      },
+      "integrity_contradictions_count": 0
+    },
+    "inspect_sqlite_database": {
+      "status": "passed",
+      "exit_code": 0,
+      "evidence_id": "ev_72aeb75e4024dd4737512c0db18ceb20f7da0f6f898abcb77aa4c0ddadd1a3ea",
+      "sha256": "a1eedd4af29944166c483b480813de76cded6860e9f6e200f0c2477ed2591fe8",
+      "table_count": 6
+    },
+    "inspect_apk_signature": {
+      "status": "passed",
+      "exit_code": 0,
+      "evidence_id": "ev_257d2118bdbb38621a093027b73d3b4be9bb6e2ca4f027dc2b133bc92370636e",
+      "strongest_scheme": "v2"
+    }
+  }
+}

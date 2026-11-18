@@ -1,4 +1,22 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
-  <rect width="512" height="512" rx="152" fill="#1e493f"/>
-  <path fill="#f7f4ed" d="M314 134c-93-24-172 30-172 125 0 88 66 130 137 130 35 0 69-8 93-22v-75c-24 19-49 29-78 29-43 0-72-25-72-66 0-43 31-68 76-68 28 0 52 8 74 26v-69c-17-7-37-11-58-10Z"/>
+  <defs>
+    <pattern id="indigo" width="24" height="24" patternUnits="userSpaceOnUse">
+      <path fill="#161c42" d="M0 0h24v24H0z"/>
+      <rect x="1" y="1" width="10" height="10" rx="3" fill="#2a3577"/>
+      <rect x="13" y="13" width="10" height="10" rx="3" fill="#2a3577"/>
+      <rect x="13" y="1" width="10" height="10" rx="3" fill="#212a60"/>
+      <rect x="1" y="13" width="10" height="10" rx="3" fill="#212a60"/>
+    </pattern>
+    <pattern id="gaude" width="24" height="24" patternUnits="userSpaceOnUse">
+      <path fill="#9c7319" d="M0 0h24v24H0z"/>
+      <rect x="1" y="1" width="10" height="10" rx="4" fill="#f0c452"/>
+      <rect x="13" y="13" width="10" height="10" rx="4" fill="#f0c452"/>
+      <rect x="13" y="1" width="10" height="10" rx="4" fill="#d4a030"/>
+      <rect x="1" y="13" width="10" height="10" rx="4" fill="#d4a030"/>
+    </pattern>
+  </defs>
+  <path fill="url(#indigo)" d="M0 0h512v512H0z"/>
+  <circle cx="256" cy="256" r="150" fill="none" stroke="url(#gaude)" stroke-width="76" stroke-linecap="round" stroke-dasharray="733 209.5" transform="rotate(40 256 256)"/>
+  <path fill="none" stroke="#e9dec6" stroke-width="12" stroke-linecap="round" d="M371 352c65 46 107-34 49-68"/>
+  <circle cx="420" cy="284" r="17" fill="#d24a2e"/>
 </svg>

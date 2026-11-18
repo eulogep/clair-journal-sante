@@ -1,5 +1,6 @@
 import hashlib
 import json
+import math
 from datetime import date
 from typing import Any
 
@@ -126,15 +127,21 @@ def request_hash(payload: EntryCreate) -> str:
 
 def daily_totals(entries: list[Entry]) -> DailyTotals:
     totals = DailyTotals()
-    for entry in entries:
-        values = entry.values or {}
-        if entry.category == "food":
-            totals.calories_estimated += float(values.get("calories", 0) or 0)
-            totals.protein_g += float(values.get("protein", 0) or 0)
-            totals.carbohydrates_g += float(values.get("carbs", 0) or 0)
-            totals.fat_g += float(values.get("fat", 0) or 0)
-        if entry.category == "hydration":
-            totals.water_ml += float(values.get("ml", 0) or 0)
+    mappings = {"calories_estimated": ("food", "calories"), "protein_g": ("food", "protein"),
+                "carbohydrates_g": ("food", "carbs"), "fat_g": ("food", "fat"),
+                "water_ml": ("hydration", "ml")}
+    for field, (category, key) in mappings.items():
+        relevant = [e for e in entries if e.category == category]
+        samples = []
+        for entry in relevant:
+            values = entry.values or {}
+            value = values.get(key)
+            if category == "food" and values.get("grams") is None and values.get("confidence") == "très faible":
+                continue
+            if isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value):
+                samples.append(value)
+        setattr(totals, field, sum(samples))
+        totals.coverage[field] = "missing" if not samples else "complete" if len(samples) == len(relevant) else "partial"
     return totals
 
 

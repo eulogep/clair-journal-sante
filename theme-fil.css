@@ -1,0 +1,385 @@
+/*
+  Thème « Fil » : la journée se tisse.
+  Chargé après styles.css, share.css et mobile.css, il remplace la couche
+  visuelle sans toucher à la structure. Fond indigo, fils teints, coutures
+  en pointillés. Les polices sont servies depuis la même origine (CSP font-src 'self').
+*/
+
+@font-face {
+  font-family: Anybody;
+  src: url("assets/fonts/anybody.woff2") format("woff2");
+  font-weight: 100 900;
+  font-stretch: 50% 150%;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Martian Mono";
+  src: url("assets/fonts/martian-mono.woff2") format("woff2");
+  font-weight: 100 800;
+  font-stretch: 75% 112.5%;
+  font-display: swap;
+}
+
+:root {
+  color-scheme: dark;
+  --body-font: Anybody, "Arial Narrow", system-ui, sans-serif;
+  --display-font: Anybody, "Arial Narrow", system-ui, sans-serif;
+  --mono-font: "Martian Mono", ui-monospace, "SFMono-Regular", monospace;
+
+  --indigo: #1c2350;
+  --canvas: #1c2350;
+  --paper: #232b5e;
+  --quiet: #2c3570;
+  --sunken: #161c42;
+  --ink: #efe6d2;
+  --muted: #b4bbdd;
+  --line: #3d4578;
+  --control-line: #7b83b5;
+  --stitch: rgba(233, 222, 198, .3);
+  --wood: #9b6a3e;
+
+  /* Teintures : une par famille d'entrées. */
+  --gaude: #e7b53e;
+  --garance: #d24a2e;
+  --cochenille: #e07aa6;
+  --indigo-clair: #4460b8;
+  --eau: #9db8e6;
+  --noix: #a0703f;
+  --lin: #e9dec6;
+
+  --primary: var(--gaude);
+  --accent: var(--gaude);
+  --amber: var(--gaude);
+  --night-muted: var(--muted);
+  --night-line: var(--line);
+  --radius: 6px;
+
+  font-family: var(--body-font);
+  color: var(--ink);
+  background: var(--canvas);
+}
+
+body {
+  background-color: var(--canvas);
+  background-image:
+    repeating-linear-gradient(0deg, rgba(255, 255, 255, .028) 0 1px, transparent 1px 3px),
+    repeating-linear-gradient(90deg, rgba(0, 0, 0, .14) 0 1px, transparent 1px 3px);
+  color: var(--ink);
+  font-stretch: 100%;
+}
+
+::selection { background: var(--gaude); color: var(--indigo); }
+:focus-visible { outline: 2px solid var(--gaude); outline-offset: 3px; }
+
+/* En-tête : la barre du métier. */
+.topbar {
+  background: var(--canvas);
+  border-bottom: 0;
+  box-shadow: 0 1px 0 var(--line);
+}
+.topbar::after {
+  position: absolute;
+  inset: auto 0 -5px;
+  height: 2px;
+  background-image: repeating-linear-gradient(90deg, var(--stitch) 0 8px, transparent 8px 14px);
+  content: "";
+  pointer-events: none;
+}
+.brand {
+  font: 800 2.15rem/1 var(--display-font);
+  font-stretch: 75%;
+  letter-spacing: -.01em;
+  text-transform: lowercase;
+  color: var(--ink);
+}
+.brand img { border-radius: 9px; }
+.nav-link {
+  border-radius: 0;
+  color: var(--muted);
+  font-size: .95rem;
+  font-weight: 600;
+  font-stretch: 85%;
+}
+.nav-link.active {
+  background: transparent;
+  color: var(--ink);
+  font-weight: 800;
+  box-shadow: inset 0 -3px var(--gaude);
+}
+.private-pill { color: var(--muted); font-family: var(--mono-font); font-size: .68rem; font-weight: 400; }
+.private-pill span { background: var(--garance); }
+
+/* Titres : largeur étroite, graisse forte, mot clé teint. */
+.hero h1, .page > h1, .dashboard-heading h1 {
+  font: 800 clamp(3.3rem, 7vw, 6.8rem)/.88 var(--display-font);
+  font-stretch: 66%;
+  letter-spacing: -.02em;
+}
+.hero em { color: var(--gaude); font-style: normal; }
+.capture-head h2, .section-title h2, .summary-head h2,
+.privacy-grid h2, .about-dialog h2, .profile-dialog h2, #summaryDialogTitle,
+.photo-cloud-panel h2, .progress-chart-card h2, .controlled-summary-card h2, .controlled-summary-result h3,
+.vault-shell h1 {
+  font-family: var(--display-font);
+  font-weight: 800;
+  font-stretch: 72%;
+  letter-spacing: -.01em;
+}
+.eyebrow, .timeline-meta, .count, .status-dot, .share-help, .field-help, .product-attribution {
+  font-family: var(--mono-font);
+  letter-spacing: 0;
+}
+.eyebrow { color: var(--gaude); font-size: .68rem; font-weight: 500; }
+.lead { color: var(--muted); }
+
+/* Cartes : un morceau de toile, bordé d'une couture. */
+.capture-card, .summary-card, .trend-grid article, .privacy-grid article,
+.goal-composer, .goal-card, .coach-student-card, .coach-metric-grid > div,
+.photo-cloud-panel, .photo-capture-panel, .photo-card, .progress-chart-card,
+.controlled-summary-card, .sync-panel, .dashboard-report-row, .fil-card {
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--paper);
+  color: var(--ink);
+  outline: 1.5px dashed var(--stitch);
+  outline-offset: -7px;
+}
+.capture-card:focus-within { outline-color: rgba(231, 181, 62, .55); }
+
+.journal-summary, .trend-grid article:first-child {
+  background: var(--sunken);
+  border-color: var(--line);
+  color: var(--ink);
+}
+.journal-summary .eyebrow { color: var(--gaude); }
+.journal-summary .status-dot { border-color: var(--control-line); color: var(--ink); }
+.journal-summary .status-dot.closed { border-color: var(--gaude); background: var(--gaude); color: var(--indigo); }
+.macro-main { border-bottom-color: var(--line); }
+.macro-main strong, .trend-grid strong, .coach-metric-grid strong {
+  font-family: var(--display-font);
+  font-weight: 800;
+  font-stretch: 70%;
+}
+.macro-grid div + div { border-left-color: var(--line); }
+.signal b { background: var(--quiet); color: var(--gaude); }
+#openSummaryBtn { border-color: var(--control-line); color: var(--ink); }
+.summary-halo { display: none; }
+
+/* Commandes. */
+.button { border-radius: var(--radius); font-weight: 800; font-stretch: 90%; }
+.primary, .journal-summary .primary { background: var(--gaude); border-color: var(--gaude); color: var(--indigo); }
+.ghost, .outline { background: transparent; border-color: var(--control-line); color: var(--ink); }
+.danger { background: rgba(210, 74, 46, .14); border-color: var(--garance); color: #ffb4a3; }
+.notice { color: var(--gaude); }
+.notice.error { color: #ffb4a3; }
+
+.date-control { border-color: var(--control-line); border-radius: var(--radius); background: var(--sunken); }
+.date-control input { color: var(--ink); font-family: var(--mono-font); font-weight: 500; }
+
+.quick-chips button {
+  border: 1px dashed var(--control-line);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--ink);
+  font-weight: 600;
+}
+.quick-chips button span { color: var(--gaude); }
+
+body :is(input, textarea, select):not([type=checkbox]):not([type=radio]):not([type=file]),
+#naturalEntry, .product-result, .share-link-card {
+  border-color: var(--control-line);
+  border-radius: var(--radius);
+  background-color: var(--sunken);
+  color: var(--ink);
+}
+#naturalEntry { font-size: 1.05rem; }
+#naturalEntry::placeholder, input::placeholder, textarea::placeholder { color: var(--muted); }
+input[type=checkbox], input[type=radio] { accent-color: var(--gaude); }
+
+.count, .status-dot { background: var(--quiet); color: var(--muted); }
+.status-dot.closed { background: var(--gaude); color: var(--indigo); }
+
+/* Entrées : chaque catégorie porte la teinture de son fil. */
+.timeline-item { border-top: 1px dashed var(--line); }
+.timeline-icon {
+  border-radius: 4px;
+  background: var(--quiet);
+  color: var(--ink);
+}
+.timeline-icon[data-fil] { color: transparent; }
+.timeline-meta { color: var(--muted); font-size: .66rem; }
+.timeline-copy h3 { font-weight: 700; }
+.empty-state { border-color: var(--control-line); color: var(--muted); }
+.journal-entries .empty-state { border-top-color: var(--line); }
+
+/* Tissu : un tissage toile, rendu par deux dégradés. */
+.fil-weave {
+  background-color: var(--f, var(--lin));
+  background-image:
+    radial-gradient(circle at 50% 40%, rgba(255, 255, 255, .24), rgba(255, 255, 255, 0) 64%),
+    conic-gradient(var(--f, var(--lin)) 25%, var(--o, #cdbe9e) 0 50%, var(--f, var(--lin)) 0 75%, var(--o, #cdbe9e) 0);
+  background-size: var(--m, 4px) var(--m, 4px), calc(var(--m, 4px) * 2) calc(var(--m, 4px) * 2);
+}
+.fil-tapestry .fil-weave { --m: 3px; }
+[data-fil=sleep] { --f: var(--indigo-clair); --o: #2c4185; }
+[data-fil=food] { --f: var(--gaude); --o: #b98a22; }
+[data-fil=activity] { --f: var(--garance); --o: #a2341d; }
+[data-fil=thought] { --f: var(--cochenille); --o: #b5577f; }
+[data-fil=water] { --f: var(--eau); --o: #7193c9; }
+[data-fil=measure] { --f: var(--noix); --o: #74502b; }
+[data-fil=free] { --f: var(--lin); --o: #cdbe9e; }
+
+.fil-warp {
+  background-image: repeating-linear-gradient(90deg, rgba(233, 222, 198, .78) 0 1.5px, transparent 1.5px 6px);
+  -webkit-mask-image: linear-gradient(#000, rgba(0, 0, 0, .14));
+  mask-image: linear-gradient(#000, rgba(0, 0, 0, .14));
+}
+
+/* Le métier du jour. */
+.fil-card { margin-bottom: 16px; padding: clamp(18px, 2.3vw, 26px); }
+.fil-card h2 {
+  margin: 0;
+  font: 800 clamp(1.9rem, 3vw, 2.5rem)/.95 var(--display-font);
+  font-stretch: 70%;
+}
+.fil-card h2 em { color: var(--gaude); font-style: normal; }
+.fil-body { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 18px; margin-top: 18px; }
+.fil-loom { position: relative; display: grid; grid-template-columns: 34px 112px; grid-template-rows: 10px auto auto; column-gap: 8px; }
+.fil-fringe {
+  grid-column: 2;
+  height: 30px;
+  background-image:
+    radial-gradient(circle at 50% 3px, var(--garance) 0 3px, transparent 3.5px),
+    repeating-linear-gradient(90deg, var(--lin) 0 1.5px, transparent 1.5px 6px);
+  background-size: 14px 30px, auto;
+  -webkit-mask-image: linear-gradient(#000 55%, transparent);
+  mask-image: linear-gradient(#000 55%, transparent);
+}
+.fil-card.is-knotted { outline-color: rgba(231, 181, 62, .55); }
+.fil-cloth [data-id] { cursor: pointer; }
+.fil-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 18px; margin-top: 18px; }
+.fil-actions .share-help { margin: 0; max-width: 46ch; }
+.fil-tapestry-card .fil-legend { margin-top: 16px; }
+
+/* Bobines : chaque raccourci de saisie porte la teinture du fil qu'il ajoute. */
+.quick-chips button { display: inline-flex; align-items: center; gap: 8px; }
+.quick-chips button > span[aria-hidden] { display: none; }
+.quick-chips button::before {
+  width: 11px;
+  height: 17px;
+  flex: none;
+  border-block: 3px solid var(--wood);
+  border-radius: 2px;
+  background: repeating-linear-gradient(0deg, var(--f, var(--lin)) 0 2px, var(--o, #cdbe9e) 2px 3px);
+  content: "";
+}
+.quick-chips [data-prompt^="J’ai mangé"], #productLookupBtn, #mealsBtn, #recipeBtn { --f: var(--gaude); --o: #b98a22; }
+.quick-chips [data-prompt^="J’ai fait"] { --f: var(--garance); --o: #a2341d; }
+.quick-chips [data-prompt^="J’ai dormi"] { --f: var(--indigo-clair); --o: #2c4185; }
+.quick-chips [data-prompt^="Je pèse"] { --f: var(--noix); --o: #74502b; }
+.fil-beam {
+  grid-column: 1 / -1;
+  height: 10px;
+  margin-left: 30px;
+  border-radius: 5px;
+  background: linear-gradient(#b98552, #7a4e2d);
+  box-shadow: 0 4px 10px rgba(0, 0, 0, .35);
+}
+.fil-hours { position: relative; font-family: var(--mono-font); font-size: .62rem; color: var(--muted); }
+.fil-hours span { position: absolute; right: 0; transform: translateY(-50%); }
+.fil-cloth { position: relative; overflow: hidden; height: 312px; box-shadow: 0 14px 28px rgba(0, 0, 0, .35); }
+.fil-cloth > * { position: absolute; left: 0; right: 0; }
+.fil-shuttle {
+  position: absolute;
+  left: 30px;
+  width: 128px;
+  height: 11px;
+  margin-top: -5px;
+  border-radius: 50%;
+  background: linear-gradient(#c99560, #7a4e2d);
+  box-shadow: 0 3px 8px rgba(0, 0, 0, .45);
+  pointer-events: none;
+}
+.fil-now { position: absolute; left: 0; width: 34px; text-align: right; transform: translateY(-50%); font-family: var(--mono-font); font-size: .66rem; font-weight: 700; color: var(--ink); }
+.fil-side { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.fil-caption { margin: 0; color: var(--muted); font-size: .9rem; line-height: 1.5; }
+.fil-legend { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; font-family: var(--mono-font); font-size: .7rem; }
+.fil-legend li { display: flex; align-items: center; gap: 9px; }
+.fil-legend i { width: 18px; height: 18px; flex: none; border-radius: 3px; --m: 3px; }
+.fil-legend b { margin-left: auto; color: var(--muted); font-weight: 500; }
+
+/* La tapisserie du mois, dans Tendances. */
+.fil-tapestry-card { margin: 26px 0 8px; }
+.fil-tapestry-wrap { display: grid; grid-template-columns: 34px minmax(0, 1fr); column-gap: 8px; margin-top: 18px; }
+.fil-tapestry-wrap .fil-beam { margin-left: 34px; }
+.fil-tapestry { position: relative; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); height: 288px; box-shadow: 0 14px 28px rgba(0, 0, 0, .35); }
+.fil-tapestry .fil-day { position: relative; overflow: hidden; border-right: 1px solid rgba(28, 35, 80, .3); }
+.fil-tapestry .fil-day > * { position: absolute; left: 0; right: 0; }
+.fil-days { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); grid-column: 2; margin-top: 6px; font-family: var(--mono-font); font-size: .58rem; color: var(--muted); text-align: center; }
+.fil-days span:not(.fil-mark) { visibility: hidden; }
+.fil-tapestry-card .fil-legend { display: flex; flex-wrap: wrap; gap: 10px 26px; }
+.fil-tapestry-card .fil-legend b { margin-left: 4px; }
+.entry-actions button { font-family: system-ui, sans-serif; color: var(--muted); }
+
+@media (prefers-reduced-motion: no-preference) {
+  .hero em, .fil-card h2 em { animation: fil-tension 9s cubic-bezier(.65, 0, .35, 1) infinite; }
+  .fil-shuttle { animation: fil-passe 5s cubic-bezier(.65, 0, .35, 1) infinite; }
+  @keyframes fil-tension { 0%, 100% { font-stretch: 62%; } 50% { font-stretch: 112%; } }
+  @keyframes fil-passe { 0%, 100% { transform: translateX(-6px); } 50% { transform: translateX(6px); } }
+
+  /* Un fil nouveau traverse la chaîne de gauche à droite, porté par la navette. */
+  .fil-new { animation: fil-trame 1.1s cubic-bezier(.65, 0, .35, 1) both; }
+  .fil-shuttle.fil-throw { animation: fil-lancer .9s cubic-bezier(.65, 0, .35, 1), fil-passe 5s cubic-bezier(.65, 0, .35, 1) .9s infinite; }
+  .fil-flash { animation: fil-eclair 1.6s ease-out; }
+  .fil-cloth [data-id]:hover { filter: brightness(1.18); }
+  @keyframes fil-trame { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0 0 0 0); } }
+  @keyframes fil-lancer { 0% { transform: translateX(-46px); } 60% { transform: translateX(40px); } 100% { transform: translateX(0); } }
+  @keyframes fil-eclair { 0%, 35% { background-color: rgba(231, 181, 62, .22); } 100% { background-color: transparent; } }
+}
+@media (prefers-reduced-motion: reduce) {
+  .fil-flash { outline: 2px solid var(--gaude); outline-offset: 4px; }
+}
+
+/* Surfaces annexes encore claires dans les feuilles existantes. */
+dialog { border-color: var(--line); border-radius: var(--radius); background: var(--paper); color: var(--ink); }
+dialog::backdrop { background: rgba(10, 13, 34, .72); }
+.dialog-close { color: var(--ink); }
+#toast { background: var(--gaude); color: var(--indigo); font-weight: 700; }
+.health-warning { border-color: var(--garance); background: rgba(210, 74, 46, .14); color: #ffd4c9; }
+.dashboard-alert { background: rgba(231, 181, 62, .14); color: var(--ink); }
+.goal-progress { background: var(--sunken); }
+.goal-progress span { background: var(--gaude); }
+.goal-task, .comment-card, .coach-card-stats > div, .photo-compare { background: var(--quiet); }
+.coach-student-avatar { background: var(--gaude); color: var(--indigo); }
+.account-role { background: var(--quiet); color: var(--gaude); }
+.app-footer { border-top: 1px dashed var(--line); color: var(--muted); font-family: var(--mono-font); font-size: .68rem; }
+.app-footer button { color: var(--gaude); }
+.privacy-note > span { background: var(--quiet); color: var(--gaude); }
+.chart-grid-line { stroke: var(--line); }
+.chart-line { stroke: var(--gaude); }
+.chart-point { fill: var(--paper); stroke: var(--gaude); }
+.chart-band { fill: var(--gaude); }
+.progress-chart-card svg text { fill: var(--muted); }
+.draft-preview summary, .local-insight summary, #conflictSection summary { color: var(--gaude); }
+.vault-shell a { color: var(--gaude); }
+
+@media (hover: hover) {
+  .nav-link:hover { background: transparent; color: var(--ink); }
+  .date-control button:hover, .quick-chips button:enabled:hover, .outline:enabled:hover, .ghost:enabled:hover, .dialog-close:hover { background: var(--quiet); }
+  .primary:enabled:hover { background: #f0c452; }
+  #openSummaryBtn:hover, .journal-summary .status-dot:not(.closed):hover { background: var(--quiet); }
+}
+
+@media (max-width: 580px) {
+  .brand { font-size: 1.95rem; }
+  .fil-body { grid-template-columns: minmax(0, 1fr); }
+  .fil-loom { justify-self: center; }
+  .fil-tapestry { height: 240px; }
+}
+
+@media print {
+  :root { color-scheme: light; --canvas: #fff; --paper: #fff; --ink: #1c2350; --muted: #3d4578; }
+  body { background: #fff; }
+  .fil-card, .fil-tapestry-card { print-color-adjust: exact; }
+}

@@ -25,7 +25,7 @@ from .schemas import (
     InvitationAcceptRequest,
     InvitationResolveResponse,
     InvitationTokenRequest,
-    PublicShareEntry,
+    CoachReportEntry,
 )
 from .services import (
     daily_totals,
@@ -594,7 +594,7 @@ def read_authorized_student_day(
         date=day.date,
         status=day.status,
         entries=[
-            PublicShareEntry.model_validate(sanitized_entry(entry))
+            CoachReportEntry(id=entry.id, **sanitized_entry(entry).model_dump())
             for entry in allowed_entries
         ],
         totals=daily_totals(allowed_entries),

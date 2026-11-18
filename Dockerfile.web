@@ -3,9 +3,10 @@ FROM caddy:2.10.2-alpine
 COPY deploy/web/Caddyfile /etc/caddy/Caddyfile
 COPY index.html styles.css share.css mobile.css /srv/
 COPY api-client.js progress-photos.js progress-charts.js ai-summaries.js /srv/
-COPY barcode-polyfill-loader.js barcode-scanner.js app.js service-worker.js /srv/
+COPY barcode-polyfill-loader.js barcode-scanner.js app.js studio.js vault.js vault.html boot.js service-worker.js /srv/
 COPY manifest.webmanifest icon.svg /srv/
 COPY vendor/barcode/ /srv/vendor/barcode/
+COPY assets/fonts/ /srv/assets/fonts/
 
 RUN addgroup -g 10001 -S clair \
     && adduser -u 10001 -S -D -H -G clair clair \

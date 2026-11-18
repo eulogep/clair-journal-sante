@@ -298,7 +298,7 @@ def test_openapi_schema_contains_public_routes():
     assert "/v1/progress-photos/{photo_id}/content" in schema["paths"]
     assert "/v1/progress-charts" in schema["paths"]
     assert "/v1/ai-summaries" in schema["paths"]
-    assert schema["info"]["version"] == "1.11.0"
+    assert schema["info"]["version"] == "2.0.0"
     assert schema["info"]["contact"]["name"] == "Euloge Junior MABIALA"
 
 
@@ -1406,10 +1406,11 @@ def test_report_comments_permissions_notifications_and_soft_delete(
     created = client.post(
         f"/v1/reports/{own_report['id']}/comments",
         headers=headers(coach_token),
-        json={"body": "Belle régularité sur ce rapport."},
+        json={"body": "Belle régularité sur ce rapport.", "entry_id": authorized_report.json()["entries"][0]["id"]},
     )
     assert created.status_code == 201
     comment = created.json()
+    assert comment["entry_id"] == own_report["entries"][0]["id"]
     assert (
         client.post(
             f"/v1/reports/{own_report['id']}/comments",
@@ -1451,7 +1452,21 @@ def test_report_comments_permissions_notifications_and_soft_delete(
         comment_notifications, ensure_ascii=False
     ).lower()
 
+    reply_url = f"/v1/comments/{comment['id']}/replies"
+    assert client.post(reply_url, headers=headers(other_student_token), json={"body": "Bonjour"}).status_code == 404
+    reply = client.post(reply_url, headers=headers(student_token), json={"body": "Merci pour le retour."})
+    assert reply.status_code == 201
+    assert reply.json()["reply_to"] == comment["id"]
+    assert client.patch(f"/v1/comments/{reply.json()['id']}", headers=headers(coach_token),
+                        json={"body": "Modification refusée."}).status_code == 404
     permissions = relationship["permissions"]
+    permissions.update(can_view_notes=False, can_view_weight=True)
+    permissions_url = f"/v1/student/relationships/{relationship['id']}/permissions"
+    assert client.put(permissions_url, headers=headers(student_token), json=permissions).status_code == 200
+    assert client.get(f"/v1/reports/{own_report['id']}/comments", headers=headers(coach_token)).json() == []
+    assert client.post(f"/v1/reports/{own_report['id']}/comments", headers=headers(coach_token),
+                       json={"body": "Retour", "entry_id": comment["entry_id"]}).status_code == 404
+    permissions.update(can_view_notes=True, can_view_weight=False)
     permissions["can_comment"] = False
     assert (
         client.put(
@@ -1625,6 +1640,7 @@ class FakeOpenFoodFacts:
                 "carbohydrates_100g": 60,
                 "fat_100g": 28,
                 "fiber_100g": 4,
+                "sodium_100g": 0.2,
             },
         }
 
@@ -1656,6 +1672,8 @@ def test_barcode_lookup_uses_cache_and_portion_is_deterministic(client: TestClie
     )
     assert portion.status_code == 200
     assert portion.json()["calories_estimated"] == 1250
+    assert portion.json()["sodium_mg"] == 500
+    assert portion.json()["calcium_mg"] is None
     assert portion.json()["protein_g"] == 15
 
 

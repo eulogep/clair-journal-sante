@@ -1,0 +1,15 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="referrer" content="no-referrer"><title>Coffre local · Clair</title>
+  <link rel="stylesheet" href="styles.css"><link rel="stylesheet" href="mobile.css"><link rel="stylesheet" href="theme-fil.css"><link rel="icon" href="icon.svg" type="image/svg+xml">
+</head>
+<body><main class="vault-shell">
+  <img src="icon.svg" width="48" height="48" alt="Clair">
+  <h1>Coffre local</h1><p id="vaultHelp"></p>
+  <form id="vaultForm"><label>Code personnel ou phrase secrète<input id="secret" type="password" minlength="12" required></label>
+    <label id="confirmField">Confirmer le code<input id="confirmSecret" type="password" autocomplete="new-password"></label>
+    <button id="submitVault" class="button primary">Verrouiller</button>
+  </form><p id="vaultStatus" role="status"></p><a id="returnJournal" href="./index.html">Retour au journal</a>
+</main><script src="vault.js"></script></body></html>

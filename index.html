@@ -1,44 +1,68 @@
 <!doctype html>
 <html lang="fr">
 <head>
-  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#f7f4ed"><meta name="referrer" content="no-referrer"><meta name="author" content="Euloge Junior MABIALA"><meta name="application-version" content="1.11.1">
-  <title>Clair — Journal santé privé</title><link rel="manifest" href="manifest.webmanifest"><link rel="stylesheet" href="styles.css"><link rel="stylesheet" href="share.css"><link rel="stylesheet" href="mobile.css">
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#1c2350"><meta name="referrer" content="no-referrer"><meta name="author" content="Euloge Junior MABIALA"><meta name="application-version" content="2.0.0">
+  <title>Clair — Journal santé privé</title>
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="preload" href="assets/fonts/anybody.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="assets/fonts/martian-mono.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="styles.css"><link rel="stylesheet" href="share.css"><link rel="stylesheet" href="mobile.css"><link rel="stylesheet" href="theme-fil.css">
 </head>
 <body>
   <header class="topbar">
-    <a class="brand" href="#"><span class="brand-mark">C</span>Clair</a>
-    <nav><button class="nav-link active" data-view="journal">Journal</button><button id="coachDashboardNav" class="nav-link hidden" data-view="coachDashboard">Élèves</button><button id="goalsNav" class="nav-link hidden" data-view="goals">Objectifs</button><button id="photosNav" class="nav-link hidden" data-view="photos">Photos</button><button class="nav-link" data-view="trends">Tendances</button><button class="nav-link" data-view="privacy">Confidentialité</button></nav>
+    <a class="brand" href="#" aria-label="Clair — Journal"><img src="icon.svg" width="40" height="40" alt="">Clair</a>
+    <nav aria-label="Navigation principale"><button class="nav-link active" data-view="journal" aria-current="page">Journal</button><button id="coachDashboardNav" class="nav-link hidden" data-view="coachDashboard">Élèves</button><button id="goalsNav" class="nav-link hidden" data-view="goals">Objectifs</button><button id="photosNav" class="nav-link hidden" data-view="photos">Photos</button><button class="nav-link" data-view="trends">Tendances</button><button class="nav-link" data-view="privacy">Confidentialité</button></nav>
     <div class="header-actions"><span id="storageMode" class="private-pill"><span></span> Privé sur cet appareil</span><button id="accountBtn" class="button ghost">Se connecter</button><button id="installBtn" class="button ghost" hidden>Installer</button></div>
   </header>
   <main>
     <section id="journalView" class="view">
       <div class="hero">
-        <div><p class="eyebrow">MON JOURNAL</p><h1>Bonjour. Comment<br>s’est passée ta journée&nbsp;?</h1><p class="lead">Écris naturellement. Clair organise tes repas, ton sommeil, ton activité et tes sensations.</p></div>
-        <div class="date-control"><button id="previousDay" aria-label="Jour précédent">←</button><input id="entryDate" type="date"><button id="nextDay" aria-label="Jour suivant">→</button></div>
+        <div>
+          <p class="eyebrow journal-date"><time id="journalDate"></time></p>
+          <h1>Ma <em>journée.</em></h1>
+          <p class="lead">Repas, sommeil, activité, sensations. Raconte ta journée avec tes mots.</p>
+        </div>
+        <div class="date-control"><button id="previousDay" aria-label="Jour précédent">←</button><input id="entryDate" type="date" aria-label="Date du journal"><button id="nextDay" aria-label="Jour suivant">→</button></div>
       </div>
       <div class="journal-grid">
         <div class="main-column">
           <section class="capture-card">
-            <div class="capture-head"><span class="spark">✦</span><div><strong>Ajouter à ma journée</strong><small>Plusieurs informations peuvent être saisies à la fois.</small></div></div>
-            <textarea id="naturalEntry" rows="5" placeholder="Ex. J’ai mangé 3 œufs et 200 g de riz. J’ai dormi 7 h et fait 45 min de course…"></textarea>
+            <div class="capture-head">
+              <h2><label for="naturalEntry">Ajouter à ma journée</label></h2>
+              <p id="captureHint">Une phrase peut contenir plusieurs informations.</p>
+            </div>
+            <textarea id="naturalEntry" rows="4" aria-describedby="captureHint" placeholder="Ex. J’ai mangé 3 œufs et 200 g de riz. J’ai dormi 7 h et fait 45 min de course…"></textarea>
+            <div id="draftPreview" class="draft-preview" role="group" aria-label="Entrées à vérifier"></div>
             <div class="capture-footer">
-              <div class="quick-chips"><button data-prompt="J’ai mangé ">＋ Repas</button><button id="productLookupBtn">⌕ Produit</button><button id="recipeBtn">☷ Recettes</button><button data-prompt="J’ai fait ">＋ Activité</button><button data-prompt="J’ai dormi ">＋ Sommeil</button><button data-prompt="Je pèse ">＋ Poids</button></div>
-              <button id="analyzeBtn" class="button primary">Ajouter <span>→</span></button>
+              <div class="quick-chips" role="group" aria-label="Raccourcis de saisie">
+                <button data-prompt="J’ai mangé "><span aria-hidden="true">+</span> Repas</button>
+                <button id="productLookupBtn"><span aria-hidden="true">⌕</span> Produit</button>
+                <button id="mealsBtn">Repas récents</button><button id="recipeBtn"><span aria-hidden="true">☷</span> Recettes</button>
+                <button data-prompt="J’ai fait "><span aria-hidden="true">+</span> Activité</button>
+                <button data-prompt="J’ai dormi "><span aria-hidden="true">+</span> Sommeil</button>
+                <button data-prompt="Je pèse "><span aria-hidden="true">+</span> Poids</button>
+              </div>
+              <button id="analyzeBtn" class="button primary">Ajouter <span aria-hidden="true">→</span></button>
             </div><p id="parserNotice" class="notice" role="status"></p><div id="healthWarning" class="health-warning hidden" role="alert"></div>
           </section>
-          <section class="section">
-            <div class="section-title"><div><p class="eyebrow">AUJOURD’HUI</p><h2>Ce qui est enregistré</h2></div><span id="entryCount" class="count">0 entrée</span></div>
+          <section class="section journal-entries">
+            <div class="section-title"><h2>Ce qui est enregistré</h2><span id="entryCount" class="count">0 entrée</span></div>
             <div id="timeline" class="timeline"></div>
           </section>
         </div>
-        <aside>
-          <section class="summary-card">
-            <div class="summary-head"><div><p id="summaryEyebrow" class="eyebrow">BILAN PROVISOIRE</p><h2>Vue d’ensemble</h2></div><button id="toggleDayStatus" class="status-dot">En cours</button></div>
-            <div class="macro-main"><span>Énergie estimée</span><strong id="totalCalories">0</strong><em>kcal</em></div>
+        <aside class="journal-aside">
+          <section class="summary-card journal-summary" aria-labelledby="journalSummaryTitle">
+            <div class="summary-head"><div><p id="summaryEyebrow" class="eyebrow">BILAN PROVISOIRE</p><h2 id="journalSummaryTitle">Vue d’ensemble</h2></div><button id="toggleDayStatus" class="status-dot">En cours</button></div>
+            <div class="macro-main">
+              <div><span>Énergie estimée</span><strong id="totalCalories">0</strong> <em>kcal</em></div>
+              <div class="summary-halo" aria-hidden="true"><i></i></div>
+            </div>
             <div class="macro-grid"><div><span>Protéines</span><strong id="totalProtein">0 g</strong></div><div><span>Glucides</span><strong id="totalCarbs">0 g</strong></div><div><span>Lipides</span><strong id="totalFat">0 g</strong></div></div>
-            <div id="daySignals" class="signals"></div><button id="openSummaryBtn" class="button outline">Voir le bilan complet</button>
+            <div id="daySignals" class="signals"></div><button id="openSummaryBtn" class="button outline">Voir le bilan complet <span aria-hidden="true">↗</span></button>
           </section>
-          <section class="privacy-note"><span>⌁</span><div><strong>Tes données restent privées</strong><p>Stockées uniquement dans ce navigateur. Rien n’est partagé sans ton action.</p></div></section>
+          <details class="local-insight"><summary>Sommeil et énergie · 30 jours</summary><p id="pairedInsight"></p></details>
+          <section class="privacy-note"><span aria-hidden="true">⌁</span><div><strong>Tes données restent privées</strong><p id="journalPrivacyDetail">Stockées uniquement dans ce navigateur. Rien n’est partagé sans ton action.</p></div></section>
           <section id="studentCommentsCard" class="summary-card hidden">
             <div class="summary-head"><div><p class="eyebrow">RETOUR DU COACH</p><h2>Commentaires</h2></div><button id="refreshStudentCommentsBtn" class="button ghost">Actualiser</button></div>
             <div id="studentReportComments" class="comment-list">Aucun commentaire pour cette journée.</div>
@@ -47,8 +71,8 @@
       </div>
     </section>
     <section id="trendsView" class="view hidden page">
-      <div class="dashboard-heading"><div><p class="eyebrow">TENDANCES</p><h1>Prendre du recul.</h1><p class="lead">Des courbes descriptives calculées depuis les données existantes, sans interprétation médicale.</p></div><button id="refreshChartsBtn" class="button outline">Actualiser</button></div>
-      <div class="chart-controls"><label>Période<select id="chartPeriod"><option value="7">7 jours</option><option value="30" selected>30 jours</option><option value="90">90 jours</option></select></label><label id="chartStudentField" class="hidden">Élève<select id="chartStudent"></select></label></div>
+      <div class="dashboard-heading"><div><h1>Tendances</h1><p class="lead">Retrouve tes mesures au fil des jours. Les courbes laissent les jours non renseignés visibles.</p></div><button id="refreshChartsBtn" class="button outline">Actualiser</button></div>
+      <div class="chart-controls"><label>Période<select id="chartPeriod"><option value="7">7 jours</option><option value="30" selected>30 jours</option><option value="90">90 jours</option></select></label><label class="compare-periods"><input type="checkbox" id="compareCharts"> Comparer deux périodes</label><label id="chartStudentField" class="hidden">Élève<select id="chartStudent"></select></label></div>
       <p id="chartsPeriodLabel" class="share-help"></p><div id="trendCards" class="trend-grid"></div><div id="progressChartsGrid" class="progress-charts-grid"></div><p id="chartsError" class="notice" role="alert"></p><p class="share-help">Les jours sans donnée restent visibles. Les valeurs déclarées et estimées ne constituent ni une analyse médicale ni une recommandation.</p>
       <section class="controlled-summary-card" aria-labelledby="aiSummaryHeading">
         <div class="summary-head">
@@ -88,7 +112,7 @@
       </div>
       <section id="coachGoalComposer" class="goal-composer hidden">
         <div class="section-title"><div><p class="eyebrow">NOUVEL OBJECTIF</p><h2>Attribuer avec l’accord de l’élève</h2></div></div>
-        <div class="goal-form-grid">
+        <label>Modèle récurrent<select id="goalTemplate"><option value="">Personnalisé</option><option value="daily">Journal quotidien</option><option value="weekly">Relecture hebdomadaire</option></select></label><div class="goal-form-grid">
           <label>Élève<select id="goalStudent"></select></label>
           <label>Titre<input id="goalTitle" maxlength="200" placeholder="Ex. Compléter le journal chaque jour"></label>
           <label>Date de début<input id="goalStartDate" type="date"></label>
@@ -140,14 +164,14 @@
       <p id="photosError" class="notice" role="alert"></p>
     </section>
     <section id="privacyView" class="view hidden page">
-      <p class="eyebrow">CONFIDENTIALITÉ</p><h1>Tu gardes le contrôle.</h1><p class="lead">Le journal reste local par défaut. Un compte et la synchronisation ne sont activés qu’à ta demande.</p>
-      <div class="privacy-grid"><article><span>01</span><h2>Local par défaut</h2><p>Le journal est conservé dans le stockage de ce navigateur.</p></article><article><span>02</span><h2>Partage explicite</h2><p>Le bilan n’est partagé que lorsque tu le demandes.</p></article><article><span>03</span><h2>Suppression simple</h2><p>Une entrée ou l’intégralité du journal peut être supprimée.</p></article></div>
-      <div class="data-actions"><button id="exportBtn" class="button outline">Exporter mes données</button><label class="button outline">Importer un export<input id="importInput" type="file" accept="application/json" hidden></label><button id="deleteAllBtn" class="button danger">Supprimer les données locales</button></div>
+      <h1>Confidentialité</h1><p class="lead">Le journal reste local par défaut. Un compte et la synchronisation ne sont activés qu’à ta demande.</p>
+      <section id="conflictSection" hidden><h2>Versions locales en conflit</h2><p>La version du compte figure dans le journal. Retrouve ici ta modification locale.</p><div id="conflictCopies"></div></section><p><a class="button outline" href="vault.html">Verrouiller mon coffre local</a></p><div class="privacy-grid"><article><h2>Local par défaut</h2><p>Le journal est conservé dans le stockage de ce navigateur.</p></article><article><h2>Partage explicite</h2><p>Le bilan n’est partagé que lorsque tu le demandes.</p></article><article><h2>Suppression simple</h2><p>Une entrée ou l’intégralité du journal peut être supprimée.</p></article></div>
+      <div class="data-actions"><button id="exportBtn" class="button outline">Exporter en JSON lisible</button><label class="button outline">Importer un export<input id="importInput" type="file" accept="application/json" hidden></label><button id="deleteAllBtn" class="button danger">Supprimer les données locales</button></div>
       <section class="sync-panel">
         <p class="eyebrow">SYNCHRONISATION CHIFFRÉE EN TRANSIT</p>
         <h2 id="syncTitle">Aucun compte connecté</h2>
         <p id="accountRole" class="account-role hidden"></p>
-        <p id="syncDescription">La connexion seule n’envoie aucune donnée. La migration vers le serveur demande une action séparée.</p>
+        <label><input type="checkbox" id="remoteAnalysis"> Autoriser l’analyse distante de ma prochaine saisie synchronisée</label><p id="syncDescription">La connexion seule n’envoie aucune donnée. La migration vers le serveur demande une action séparée.</p>
         <div class="sync-status"><span id="syncIndicator"></span><strong id="syncStatus">Stockage local uniquement</strong></div>
         <div class="data-actions"><button id="manageProfileBtn" class="button outline hidden">Modifier mon profil</button><button id="syncNowBtn" class="button primary" disabled>Activer et synchroniser</button><button id="disableSyncBtn" class="button outline hidden">Désactiver la synchronisation</button><button id="changePasswordBtn" class="button outline hidden">Changer le mot de passe</button><button id="logoutBtn" class="button outline hidden">Se déconnecter</button><button id="deleteAccountBtn" class="button danger hidden">Supprimer le compte distant</button></div>
       </section>
@@ -232,6 +256,7 @@
     <p id="profileError" class="notice" role="alert"></p>
     <div class="dialog-actions"><button id="cancelProfile" class="button outline">Annuler</button><button id="saveProfile" class="button primary">Enregistrer</button></div>
   </dialog>
+  <dialog id="mealsDialog" aria-labelledby="mealsTitle"><h2 id="mealsTitle">Reprendre un repas</h2><label>Repas de mon journal<select id="mealHistory"></select></label><p id="mealMessage"></p><div class="dialog-actions"><button id="dismissMeals" class="button outline">Annuler</button><button id="useMeal" class="button primary">Ajouter à cette journée</button></div></dialog>
   <dialog id="aboutDialog" class="about-dialog">
     <button id="closeAbout" class="dialog-close" aria-label="Fermer">×</button>
     <p class="eyebrow">À PROPOS</p>
@@ -272,14 +297,15 @@
     <section id="coachCommentSection" class="report-comments">
       <h3>Mes commentaires</h3>
       <div id="coachReportComments" class="comment-list"></div>
+      <label>Contexte du retour<select id="coachCommentEntry"><option value="">Rapport entier</option></select></label>
       <label>Ajouter un retour<textarea id="coachCommentBody" rows="3" maxlength="4000" placeholder="Un retour descriptif et encourageant…"></textarea></label>
       <button id="addCoachCommentBtn" class="button outline">Ajouter le commentaire</button>
     </section>
     <p id="coachReportError" class="notice" role="alert"></p>
     <div class="dialog-actions"><button id="reviewCoachReportBtn" class="button primary">Marquer comme relu</button></div>
   </dialog>
-  <dialog id="summaryDialog">
-    <button id="closeSummary" class="dialog-close">×</button><p class="eyebrow">BILAN QUOTIDIEN</p><pre id="summaryText"></pre>
+  <dialog id="summaryDialog" aria-labelledby="summaryDialogTitle">
+    <button id="closeSummary" class="dialog-close" aria-label="Fermer">×</button><h2 id="summaryDialogTitle">Bilan quotidien</h2><pre id="summaryText"></pre>
     <fieldset class="share-options">
       <legend>Inclure dans la version copiée ou partagée</legend>
       <label><input id="shareFoodDetails" type="checkbox"> Alimentation détaillée</label>
@@ -317,10 +343,9 @@
     <pre id="publicShareContent">Vérification du lien…</pre>
     <p id="publicShareDisclaimer" class="share-help"></p>
   </dialog>
-  <dialog id="consentDialog" class="consent-dialog">
-    <div class="consent-symbol">⌁</div>
-    <p class="eyebrow">AVANT DE COMMENCER</p>
-    <h2>Tes informations de santé sont sensibles.</h2>
+  <dialog id="consentDialog" class="consent-dialog" aria-labelledby="consentTitle">
+    <img class="consent-mark" src="icon.svg" width="48" height="48" alt="">
+    <h2 id="consentTitle">Tes informations de santé sont sensibles.</h2>
     <p>Clair les conserve d’abord uniquement dans ce navigateur. Elles ne sont envoyées au serveur, à l’agent configuré ou à un destinataire que si tu actives explicitement la synchronisation, l’analyse distante ou un partage.</p>
     <ul><li>Tu peux exporter ou supprimer tes données à tout moment.</li><li>Aucun partage n’est effectué automatiquement.</li><li>Ce prototype ne remplace pas un professionnel de santé.</li></ul>
     <label class="consent-check"><input id="localConsent" type="checkbox"> J’accepte le stockage local de mes informations sur cet appareil.</label>
@@ -430,7 +455,7 @@
     <img id="photoDetailImage" alt="">
     <p id="photoDetailMeta"></p><p id="photoDetailNote"></p>
   </dialog>
-  <template id="timelineTemplate"><article class="timeline-item"><div class="timeline-icon"></div><div class="timeline-copy"><div class="timeline-meta"><span class="timeline-category"></span><time></time></div><h3></h3><p></p><small></small></div><div class="entry-actions"><button class="repeat-entry" aria-label="Répéter cette entrée alimentaire">↻</button><button class="edit-entry" aria-label="Modifier cette entrée">✎</button><button class="delete-entry" aria-label="Supprimer cette entrée">×</button></div></article></template>
-  <div id="toast" role="status"></div><script src="api-client.js"></script><script src="progress-photos.js"></script><script src="progress-charts.js"></script><script src="ai-summaries.js"></script><script src="barcode-polyfill-loader.js"></script><script src="barcode-scanner.js"></script><script src="app.js"></script>
+  <template id="timelineTemplate"><article class="timeline-item"><div class="timeline-icon" aria-hidden="true"></div><div class="timeline-copy"><div class="timeline-meta"><span class="timeline-category"></span><time></time></div><h3></h3><p></p><small></small></div><div class="entry-actions"><button class="repeat-entry" aria-label="Répéter cette entrée alimentaire">↻</button><button class="edit-entry" aria-label="Modifier cette entrée">✎</button><button class="delete-entry" aria-label="Supprimer cette entrée">×</button></div></article></template>
+  <div id="toast" role="status"></div><script src="boot.js"></script>
 </body>
 </html>
