@@ -9,6 +9,7 @@ const files = [
   "styles.css",
   "share.css",
   "mobile.css",
+  "theme-fil.css",
   "api-client.js",
   "progress-photos.js",
   "progress-charts.js",
@@ -16,6 +17,13 @@ const files = [
   "barcode-polyfill-loader.js",
   "barcode-scanner.js",
   "app.js",
+  "studio.js",
+  "rythme.js",
+  "fil-loom.js",
+  "vault.html",
+  "vault.js",
+  "boot.js",
+
   "manifest.webmanifest",
   "icon.svg",
   "service-worker.js"
@@ -31,6 +39,9 @@ for (const file of files) {
 }
 
 await cp(join(root, "vendor", "barcode"), join(output, "vendor", "barcode"), {
+  recursive: true
+});
+await cp(join(root, "assets", "fonts"), join(output, "assets", "fonts"), {
   recursive: true
 });
 

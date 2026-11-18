@@ -1,19 +1,31 @@
 {
   "name": "clair-journal-sante",
-  "version": "1.11.1",
+  "version": "2.0.0",
   "private": true,
   "description": "Application mobile Android du journal de santé privé Clair.",
   "scripts": {
     "build:web": "node tools/build-mobile.mjs",
     "mobile:sync": "npm run build:web && cap sync android",
-    "android:debug": "npm run mobile:sync && cd android && gradlew.bat assembleDebug"
+    "android:debug": "npm run mobile:sync && node tools/run-android-debug.mjs",
+    "lint:js": "oxlint -c .oxlintrc.json --deny-warnings --ignore-pattern vendor/** .",
+    "lint:html": "html-validate -c .htmlvalidate.json index.html",
+    "lint": "npm run lint:js && npm run lint:html",
+    "test": "node tools/run-js-tests.mjs",
+    "audit:rea": "node tools/rea_audit.mjs",
+    "check": "npm run lint && npm test"
   },
   "dependencies": {
     "@capacitor/android": "8.5.0",
     "@capacitor/core": "8.5.0"
   },
   "devDependencies": {
-    "@capacitor/cli": "8.5.0"
+    "@axe-core/playwright": "4.14.0",
+    "@capacitor/cli": "8.5.0",
+    "@playwright/test": "1.65.1",
+    "html-validate": "11.21.1",
+    "oxlint": "1.94.0",
+    "playwright": "1.65.1",
+    "rea-agents": "6.9.0"
   },
   "overrides": {
     "uuid": "11.1.1"

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import ipaddress
 import time
+from uuid import uuid4
 from collections import defaultdict, deque
 from threading import Lock
 
@@ -15,6 +16,8 @@ class SecurityHeadersMiddleware(BaseHTTPMiddleware):
         self, request: Request, call_next: RequestResponseEndpoint
     ) -> Response:
         response = await call_next(request)
+        request.app.state.responses = getattr(request.app.state, "responses", 0) + 1
+        response.headers["X-Correlation-ID"] = str(uuid4())
         response.headers.setdefault("Cache-Control", "no-store")
         response.headers.setdefault("Content-Security-Policy", "default-src 'none'")
         response.headers.setdefault("Permissions-Policy", "camera=(), geolocation=(), microphone=()")
@@ -33,6 +36,7 @@ class MemoryRateLimiter:
     def __init__(self) -> None:
         self._events: dict[str, deque[float]] = defaultdict(deque)
         self._lock = Lock()
+        self._next_cleanup = 0.0
 
     def check(
         self, key: str, *, limit: int, window_seconds: int
@@ -40,6 +44,12 @@ class MemoryRateLimiter:
         now = time.monotonic()
         threshold = now - window_seconds
         with self._lock:
+            if now >= self._next_cleanup:
+                self._events = defaultdict(deque, {
+                    name: history for name, history in self._events.items()
+                    if history and history[-1] > threshold
+                })
+                self._next_cleanup = now + window_seconds
             events = self._events[key]
             while events and events[0] <= threshold:
                 events.popleft()

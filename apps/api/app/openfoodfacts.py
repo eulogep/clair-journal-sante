@@ -101,6 +101,10 @@ def normalize_product(
         "fat_100g": _number(nutriments.get("fat_100g")),
         "fiber_100g": _number(nutriments.get("fiber_100g")),
     }
+    sodium = _number(nutriments.get("sodium_100g"))
+    values["sodium_mg_100g"] = sodium * 1000 if sodium is not None else None
+    calcium = _number(nutriments.get("calcium_100g"))
+    values["calcium_mg_100g"] = calcium * 1000 if calcium is not None else None
     required = [
         values["calories_100g"],
         values["protein_100g"],
@@ -137,6 +141,8 @@ def cache_to_response(cache: ProductCache, stale: bool = False) -> ProductRespon
         protein_100g=n.get("protein_100g"),
         carbohydrates_100g=n.get("carbohydrates_100g"),
         fat_100g=n.get("fat_100g"),
+        sodium_mg_100g=n.get("sodium_mg_100g"),
+        calcium_mg_100g=n.get("calcium_mg_100g"),
         fiber_100g=n.get("fiber_100g"),
         data_quality=cache.data_quality,
         stale=stale,
@@ -158,6 +164,8 @@ def save_product(db: Session, product: ProductResponse) -> ProductCache:
         "protein_100g": product.protein_100g,
         "carbohydrates_100g": product.carbohydrates_100g,
         "fat_100g": product.fat_100g,
+        "sodium_mg_100g": product.sodium_mg_100g,
+        "calcium_mg_100g": product.calcium_mg_100g,
         "fiber_100g": product.fiber_100g,
     }
     cache.data_quality = product.data_quality

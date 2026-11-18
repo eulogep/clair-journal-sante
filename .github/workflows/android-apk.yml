@@ -16,6 +16,7 @@ on:
       - "*.svg"
       - "*.webmanifest"
       - "vendor/barcode/**"
+      - "assets/fonts/**"
       - ".github/workflows/android-apk.yml"
   pull_request:
     paths:
@@ -30,6 +31,7 @@ on:
       - "*.svg"
       - "*.webmanifest"
       - "vendor/barcode/**"
+      - "assets/fonts/**"
       - ".github/workflows/android-apk.yml"
 
 permissions:
@@ -73,9 +75,9 @@ jobs:
       - name: Prepare downloadable artifact
         run: |
           mkdir -p build-artifacts
-          cp android/app/build/outputs/apk/debug/app-debug.apk build-artifacts/Clair-1.11.1-debug.apk
+          cp android/app/build/outputs/apk/debug/app-debug.apk build-artifacts/Clair-2.0.0-debug.apk
           cd build-artifacts
-          sha256sum Clair-1.11.1-debug.apk > Clair-1.11.1-debug.apk.sha256
+          sha256sum Clair-2.0.0-debug.apk > Clair-2.0.0-debug.apk.sha256
 
       - name: Upload APK
         uses: actions/upload-artifact@v7

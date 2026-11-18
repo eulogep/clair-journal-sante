@@ -1,6 +1,16 @@
 # Journal des modifications
 
-## Non publié
+## 2.0.0 · 18 novembre 2026
+
+- **Identité et lecture.** Papier crème, bleu nuit et ambre, typographies locales Instrument Serif et Figtree, thème sombre système, chronologie mobile et bilan de journée.
+- **Journal.** Aperçu local pendant la frappe, correction de catégorie, de quantité et d’heure, retour visuel et vibration de confirmation sur les appareils compatibles. Une phrase peut alimenter plusieurs entrées.
+- **Nutrition.** Duplication d’un repas, recettes locales et catalogue des produits utilisés, sodium et calcium par portion lorsque la fiche les renseigne. Les mesures absentes et les sommes partielles sont signalées.
+- **Tendances.** Courbes interrompues aux jours manquants, comparaison de deux fenêtres, bande statistique conditionnelle et observation locale du lien entre sommeil et énergie déclarés.
+- **Coaching.** Modèles d’objectifs quotidiens ou hebdomadaires, commentaires liés à une entrée autorisée et réponses de l’élève. La migration 0012 ajoute les références nécessaires.
+- **Confidentialité et résilience.** Coffre manuel pour le journal et la file de photos, cache hors ligne limité aux ressources de l’application, pagination du journal et conservation des versions en conflit.
+- **Livraison.** Bundle web et APK Android de débogage 2.0.0. [Guide de démonstration](docs/essayer-clair-v2.md).
+
+### Correctifs intégrés depuis 1.11.1
 
 - Correction d’une perte de données : une saisie, correction ou suppression effectuée pendant une synchronisation (API lente ou en démarrage à froid) n’est plus écrasée
 - Analyse distante d’une saisie : la date cible est figée à l’envoi et l’état local n’est plus réécrit à partir d’une copie périmée

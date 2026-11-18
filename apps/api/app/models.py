@@ -473,6 +473,10 @@ class TaskCompletion(Base):
 class CoachComment(Base):
     __tablename__ = "coach_comments"
 
+    reply_to: Mapped[str | None] = mapped_column(ForeignKey("coach_comments.id", ondelete="CASCADE"))
+
+    entry_id: Mapped[str | None] = mapped_column(ForeignKey("entries.id", ondelete="CASCADE"))
+
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uuid4)
     coach_id: Mapped[str] = mapped_column(
         ForeignKey("users.id", ondelete="CASCADE"), index=True
@@ -539,6 +543,9 @@ class CloudConnection(Base):
 
 class CloudOAuthState(Base):
     __tablename__ = "cloud_oauth_states"
+    # La migration 0010 crée à la fois cette contrainte et l'index unique ci-dessous ;
+    # les déclarer toutes deux garde le modèle aligné sur le schéma (alembic check).
+    __table_args__ = (UniqueConstraint("state_hash"),)
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uuid4)
     user_id: Mapped[str] = mapped_column(

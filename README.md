@@ -11,7 +11,7 @@
   </p>
 
   <p>
-    <img alt="Version 1.11.1" src="https://img.shields.io/badge/version-1.11.1-1e493f?style=for-the-badge">
+    <img alt="Version 2.0.0" src="https://img.shields.io/badge/version-2.0.0-1e493f?style=for-the-badge">
     <img alt="PWA local-first" src="https://img.shields.io/badge/PWA-local--first-e8f0e6?style=for-the-badge&labelColor=18322c&color=e8f0e6">
     <img alt="FastAPI" src="https://img.shields.io/badge/API-FastAPI-05998b?style=for-the-badge">
     <img alt="PostgreSQL 18" src="https://img.shields.io/badge/PostgreSQL-18-336791?style=for-the-badge">
@@ -59,7 +59,8 @@ peut devenir plusieurs observations distinctes, éditables et traçables. Les ca
 
 ## État du projet
 
-**Version applicative : 1.11.1**<br>
+**Version applicative : 2.0.0**<br>
+[Essayer la version 2.0 et voir les captures](docs/essayer-clair-v2.md)<br>
 **Statut : bêta privée — API de production opérationnelle**<br>
 **Langue principale : français**<br>
 **Développé par : Euloge Junior MABIALA**
@@ -80,10 +81,10 @@ Quelques chiffres sur le dépôt actuel :
 
 | Élément | État |
 |---|---:|
-| Routes HTTP FastAPI | 70 |
-| Migrations Alembic | 10 |
-| Tests API Python | 46 |
-| Suites smoke JavaScript | 7 |
+| Routes HTTP FastAPI | 71 |
+| Migrations Alembic | 11 |
+| Tests API Python | 58 |
+| Suites smoke JavaScript | 10 |
 | Base de production | Neon PostgreSQL 18 — Francfort |
 | Bibliothèque UI frontend | Aucune |
 | Bibliothèque de graphiques | Aucune — SVG natif |
@@ -245,14 +246,14 @@ flowchart TB
 | Stockage navigateur | `localStorage`, IndexedDB | Journal local et file de photos |
 | Scan | `BarcodeDetector`, ZBar WASM | Lecture EAN/UPC locale |
 | API | FastAPI 0.139, Uvicorn, Pydantic | Contrats HTTP, validation et orchestration |
-| Domaine | Python 3.13 | Règles métier et calculs déterministes |
+| Domaine | Python 3.12 / 3.13 | Règles métier et calculs déterministes |
 | Persistance | SQLAlchemy 2, Alembic | Transactions, isolation et migrations |
 | Base | PostgreSQL 17 en local, Neon PostgreSQL 18 en production | Persistance partagée |
 | Images | Pillow | Validation, orientation et recompression |
 | OAuth | Microsoft Graph, PKCE, AES-GCM | Photos dans le dossier OneDrive de l’utilisateur |
-| Tests | Pytest, HTTPX, scripts Node | API, migrations, contrats DOM et PWA |
+| Tests | Pytest, HTTPX, scripts Node, `oxlint`, `html-validate`, Bandit, Mypy | API, migrations, contrats DOM, PWA et sécurité |
 | Conteneurs | Docker, Docker Compose | Développement reproductible |
-| CI | GitHub Actions | Lint, tests, audit et build d’image |
+| CI | GitHub Actions | Lint, tests, SAST, typage, audit `morluto/rea` et build d’image |
 
 ### Organisation du dépôt
 
@@ -325,57 +326,20 @@ Toutes les permissions sont désactivées par défaut. Le coach ne possède aucu
 
 ## Design et expérience
 
-Clair adopte une direction visuelle calme, éditoriale et non clinique. L’objectif est de rendre la donnée lisible sans créer une atmosphère de surveillance ou de performance permanente.
+L’identité de Clair associe un halo ouvert, une page ivoire pour la saisie et un panneau bleu nuit pour le bilan. Instrument Serif donne leur caractère aux titres et aux chiffres clés. Figtree est utilisée pour la lecture et les actions. Les deux polices sont fournies avec l’application et disponibles hors ligne.
 
-### Identité visuelle
+Le journal met la date et la saisie au premier plan. La chronologie suit immédiatement la saisie, tandis que le bilan passe dans la colonne de droite sur grand écran. Les tendances affichent les indicateurs de la période sélectionnée, puis les séries SVG et leurs jours sans mesure. Les vues de partage, de confidentialité et de coaching reprennent les mêmes styles de contrôles et de lecture.
 
-| Token | Valeur | Usage |
-|---|---|---|
-| `--ink` | `#18322c` | Texte principal, contraste et structure |
-| `--green` | `#1e493f` | Actions primaires et identité |
-| `--mint` | `#e8f0e6` | États doux, icônes et surfaces secondaires |
-| `--paper` | `#fffdf8` | Cartes et zones de lecture |
-| `--muted` | `#71817b` | Métadonnées et informations secondaires |
-| `--line` | `#dedfd7` | Séparateurs discrets |
-| Arrière-plan | `#f7f4ed` | Chaleur visuelle et réduction de l’effet « tableau médical » |
-
-### Typographie
-
-- **Georgia** pour les titres et les chiffres clés : une voix éditoriale, humaine et posée.
-- **Inter / system-ui** pour l’interface : lisibilité, densité maîtrisée et performance.
-- Hiérarchie fluide avec `clamp()` pour conserver le rythme entre mobile et desktop.
-
-### Grammaire d’interface
-
-- Cartes aux angles doux et ombres très légères
-- Boutons primaires en vert profond
-- États privés et rôles présentés comme des badges explicites
-- Jours manquants visibles plutôt que graphiques trompeurs
-- Actions destructrices différenciées
-- Navigation et dashboard adaptés au mobile
-- Graphiques SVG accessibles sans dépendance tierce
-- Dialogues natifs, régions `role="status"` et alertes sémantiques
-
-Le projet n’affirme pas encore une conformité WCAG complète. Une revue clavier, lecteur d’écran, contrastes et zoom reste requise avant une mise en production publique.
-
-### Responsive
-
-Le CSS utilise des ruptures ciblées entre 1050 px et 430 px pour :
-
-- passer le journal de deux colonnes à une colonne ;
-- rendre le dashboard coach lisible sur téléphone ;
-- adapter les formulaires, galeries et graphiques ;
-- conserver des cibles tactiles utilisables ;
-- permettre le défilement horizontal contrôlé de la navigation.
+Voir la [charte visuelle de Clair](docs/brand-spec.md) pour les couleurs, les ressources de marque et la distribution web et Android.
 
 ## Démarrage rapide
 
 ### Prérequis
 
-- Docker Desktop avec WSL 2, ou Python 3.13
-- Node.js 24 pour les vérifications JavaScript
+- Docker Desktop avec WSL 2, ou Python 3.12 (recommandé en local sur macOS pour éviter le problème `pyexpat` de Python 3.13 Homebrew) / 3.13
+- Node.js 24 (`>= 24.22.1`) pour les vérifications JavaScript et l’audit `morluto/rea`
 - Un navigateur moderne
-- PostgreSQL 17 via Docker pour le parcours complet
+- PostgreSQL 17/18 via Docker pour le parcours complet
 
 ### 1. Cloner le dépôt
 
@@ -418,11 +382,21 @@ docker compose down
 
 ## Exécution sans Docker
 
-Depuis PowerShell :
+Depuis macOS / Linux (`bash` / `zsh`, recommandé en local avec Python 3.12) :
+
+```bash
+/opt/homebrew/bin/python3.12 -m venv .venv
+source .venv/bin/activate
+python -m pip install -r apps/api/requirements-dev.txt
+alembic -c apps/api/alembic.ini upgrade head
+uvicorn app.main:app --app-dir apps/api --reload
+```
+
+Depuis PowerShell (Windows) :
 
 ```powershell
 python -m venv .venv
-.\.venv\Scripts\python.exe -m pip install -r apps\api\requirements.txt
+.\.venv\Scripts\python.exe -m pip install -r apps\api\requirements-dev.txt
 .\.venv\Scripts\python.exe -m alembic -c apps\api\alembic.ini upgrade head
 .\.venv\Scripts\python.exe -m uvicorn app.main:app --app-dir apps\api --reload
 ```
@@ -505,34 +479,38 @@ En production, `/docs`, `/redoc` et `/openapi.json` sont volontairement désacti
 ### Frontend
 
 ```bash
-node --check api-client.js
-node --check progress-photos.js
-node --check progress-charts.js
-node --check ai-summaries.js
-node --check barcode-polyfill-loader.js
-node --check barcode-scanner.js
-node --check app.js
-node --check service-worker.js
-
-node tests/core-smoke.mjs
-node tests/api-client-smoke.mjs
-node tests/barcode-polyfill-loader-smoke.mjs
-node tests/barcode-scanner-smoke.mjs
-node tests/dom-contract-smoke.mjs
-node tests/sync-smoke.mjs
-node tests/service-worker-smoke.mjs
+npm ci
+npm run lint     # oxlint (.oxlintrc.json) + html-validate (.htmlvalidate.json)
+npm test         # node --check sur *.js/tools/*.mjs/tests/*.mjs + 10 suites tests/*.mjs
+npm run check    # exécute lint + test
 ```
+
+Les 10 suites exécutées par `npm test` (`tools/run-js-tests.mjs`) couvrent `core-smoke.mjs`, `api-client-smoke.mjs`, `barcode-polyfill-loader-smoke.mjs`, `barcode-scanner-smoke.mjs`, `dom-contract-smoke.mjs`, `sync-smoke.mjs`, `sync-concurrency-smoke.mjs`, `service-worker-smoke.mjs`, `rea-audit-smoke.mjs` et `tools-smoke.mjs`.
+
+### Audit sécurité (`morluto/rea`)
+
+```bash
+npm run audit:rea
+```
+
+`tools/rea_audit.mjs` détecte automatiquement un runtime Node.js compatible (`^24.22.1 || >=26.12.1`, par ex. `/opt/homebrew/opt/node@24/bin/node`) et exécute `rea-agents` :
+
+- `audit-release-exposure` sur le bundle `www/` généré par `tools/build-mobile.mjs` (`--fail_on medium`) ;
+- `analyze-javascript-application` sur `www/` (`--integrity-policy fail`) ;
+- `inspect-sqlite-database` sur `clair.db` s’il est présent ;
+- `inspect-apk-signature` sur l’APK de debug s’il a été compilé.
 
 ### Backend Python
 
 ```bash
 cd apps/api
-python -m pip install -r requirements-dev.txt
-ruff check app tests migrations
-python -m compileall -q app tests migrations
-pytest
-python -m pip_audit -r requirements.txt
-alembic upgrade head
+../../.venv/bin/ruff check app tests migrations ../../tools
+../../.venv/bin/bandit -c pyproject.toml -r app ../../tools -q
+../../.venv/bin/mypy app ../../tools
+../../.venv/bin/python -m compileall -q app tests migrations ../../tools
+../../.venv/bin/pytest
+../../.venv/bin/pip-audit -r requirements.txt
+../../.venv/bin/alembic upgrade head
 ```
 
 ### Docker
@@ -543,7 +521,7 @@ docker compose up --build -d
 docker compose ps
 ```
 
-La CI GitHub exécute le lint, les tests, la migration, l’audit des dépendances et la construction de l’image API. Elle ne doit recevoir ni donnée réelle ni secret de production.
+La CI GitHub exécute le lint JS/HTML/Python, Bandit, Mypy, les tests, les migrations PostgreSQL 18, l’audit des dépendances, l’audit `morluto/rea` et la construction des images Docker. Elle ne doit recevoir ni donnée réelle ni secret de production.
 
 ## Sécurité et confidentialité
 
@@ -619,9 +597,9 @@ SHA-256 ae7c434097d00f9e01aa3ce18189bca8bc138edb9487299a06f3b58f05590672
 
 Pour un essai privé, télécharger l’artefact GitHub Actions, transférer l’APK sur le téléphone puis autoriser ponctuellement l’installation depuis cette source. L’accès au dépôt et à ses artefacts reste limité aux collaborateurs puisque le dépôt est privé.
 
-Pour construire localement, installer Android Studio avec le SDK Android 36 et Java 21, puis exécuter :
+Pour construire localement (macOS, Linux ou Windows via `tools/run-android-debug.mjs`), installer Android Studio avec le SDK Android 36 et Java 21, puis exécuter :
 
-```powershell
+```bash
 npm ci
 npm run android:debug
 ```
@@ -752,6 +730,6 @@ Aucune licence publique n’est actuellement définie dans ce dépôt. L’absen
 
 <div align="center">
   <p><strong>Clair est imaginé et développé par Euloge Junior MABIALA.</strong></p>
-  <p>Version 1.11.1 — Journal santé privé, local-first et contrôlé.</p>
+  <p>Version 2.0.0 — Journal santé privé, local-first et contrôlé.</p>
   <p><em>Observer. Comprendre. Partager seulement ce que l’on choisit.</em></p>
 </div>

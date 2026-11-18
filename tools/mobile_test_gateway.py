@@ -1,5 +1,6 @@
 import os
 from pathlib import Path
+from urllib.parse import unquote
 
 import httpx
 from fastapi import FastAPI, HTTPException, Request
@@ -17,6 +18,8 @@ ASSETS = {
     "index.html",
     "styles.css",
     "share.css",
+    "mobile.css",
+    "theme-fil.css",
     "api-client.js",
     "barcode-polyfill-loader.js",
     "barcode-scanner.js",
@@ -24,6 +27,13 @@ ASSETS = {
     "progress-charts.js",
     "ai-summaries.js",
     "app.js",
+    "studio.js",
+    "rythme.js",
+    "fil-loom.js",
+    "vault.html",
+    "vault.js",
+    "boot.js",
+
     "manifest.webmanifest",
     "icon.svg",
     "service-worker.js",
@@ -32,6 +42,13 @@ BARCODE_ASSETS = {
     "zbar-wasm.js",
     "zbar.wasm",
     "barcode-detector-polyfill.js",
+}
+FONT_ASSETS = {
+    "figtree.woff2",
+    "instrument-serif.woff2",
+    "instrument-serif-italic.woff2",
+    "anybody.woff2",
+    "martian-mono.woff2",
 }
 FORWARDED_REQUEST_HEADERS = {
     "authorization",
@@ -47,8 +64,28 @@ app = FastAPI(
 )
 
 
+def _has_path_traversal(path: str, max_passes: int = 8) -> bool:
+    candidate = path
+    for _ in range(max_passes):
+        if "\\" in candidate or ".." in candidate.split("/"):
+            return True
+        decoded = unquote(candidate)
+        if decoded == candidate:
+            return False
+        candidate = decoded
+    return (
+        "\\" in candidate
+        or ".." in candidate.split("/")
+        or unquote(candidate) != candidate
+    )
+
+
 @app.api_route(
     "/health",
+    methods=["GET"],
+)
+@app.api_route(
+    "/ready",
     methods=["GET"],
 )
 @app.api_route(
@@ -56,6 +93,14 @@ app = FastAPI(
     methods=["GET", "POST", "PATCH", "PUT", "DELETE", "OPTIONS"],
 )
 async def proxy_api(request: Request, path: str = "") -> Response:
+    candidates = [path]
+    raw_path = request.scope.get("raw_path")
+    if isinstance(raw_path, (bytes, bytearray)):
+        candidates.append(
+            bytes(raw_path).decode("utf-8", errors="ignore").split("?", 1)[0]
+        )
+    if any(_has_path_traversal(candidate) for candidate in candidates):
+        raise HTTPException(status_code=404, detail="Ressource introuvable")
     if STATIC_DEMO_ONLY:
         if request.url.path == "/health":
             return Response(
@@ -67,7 +112,11 @@ async def proxy_api(request: Request, path: str = "") -> Response:
             status_code=503,
             media_type="application/json",
         )
-    target_path = "/health" if request.url.path == "/health" else f"/v1/{path}"
+    target_path = (
+        request.url.path
+        if request.url.path in {"/health", "/ready"}
+        else f"/v1/{path}"
+    )
     headers = {
         key: value
         for key, value in request.headers.items()
@@ -109,3 +158,10 @@ def frontend_asset(asset_name: str) -> FileResponse:
     if asset_name not in ASSETS:
         raise HTTPException(status_code=404, detail="Ressource introuvable")
     return FileResponse(ROOT / asset_name)
+
+
+@app.get("/assets/fonts/{asset_name}", include_in_schema=False)
+def font_asset(asset_name: str) -> FileResponse:
+    if asset_name not in FONT_ASSETS:
+        raise HTTPException(status_code=404, detail="Ressource introuvable")
+    return FileResponse(ROOT / "assets" / "fonts" / asset_name, media_type="font/woff2")

@@ -248,12 +248,13 @@ def deterministic_extract(
             )
         )
 
-    food = re.search(
-        r"(?:mange|manger|pris|consomme)?[^\d]{0,20}"
-        r"(\d+(?:\.\d+)?)\s*(kg|g)\s+(?:de\s+|d[' ]?)?([^.;]+)",
+    foods = list(re.finditer(
+        r"(\d+(?:\.\d+)?)\s*(kg|g)\s+(?:de\s+|d[' ]?)?"
+        r"(?!et\b)([^.;]+?)(?=\s+et\s+\d|[.;]|$)",
         value,
     )
-    if food:
+    )
+    for food in foods:
         grams = float(food.group(1)) * (1000 if food.group(2) == "kg" else 1)
         name = food.group(3).strip()
         entries.append(
@@ -269,7 +270,7 @@ def deterministic_extract(
         uncertainties.append(
             f"{name} : valeurs nutritionnelles non calculées sans produit identifié"
         )
-    elif re.search(r"(?:mange|pris|consomme)\s+(?:de la |du |des |un |une )?([^.;]+)", value):
+    if not foods and re.search(r"(?:mange|pris|consomme)\s+(?:de la |du |des |un |une )?([^.;]+)", value):
         named_food = re.search(
             r"(?:mange|pris|consomme)\s+(?:de la |du |des |un |une )?([^.;]+)",
             value,

@@ -18,6 +18,7 @@ vm.runInContext(`${coreOnly};globalThis.core={parse,command,totals,summary,safet
 
 const { parse, command, totals, summary, safetyMessage, requestKey, isDuplicate, rememberRequest, validateImport, resolveDate, repeatedFoodEntry } = context.core;
 
+assert.ok(parse("150 g de boeuf").entries.every(entry => !entry.title.includes("Œuf")));
 const combined = parse("J’ai mangé 3 œufs et 200 g de riz. J’ai dormi 7 h.");
 assert.equal(combined.entries.filter(entry => entry.category === "food").length, 2);
 assert.equal(combined.entries.find(entry => entry.category === "sleep").values.hours, 7);
@@ -70,7 +71,7 @@ assert.equal(workoutEntry.values.minutes, 80);
 assert.equal(workoutEntry.values.intensity, "élevée");
 
 const ambiguousChicken = parse("3 poulets");
-assert.equal(ambiguousChicken.entries[0].values.calories, 0);
+assert.equal(ambiguousChicken.entries[0].values.calories, null);
 assert.equal(ambiguousChicken.uncertain.length, 1);
 
 const riceOne = parse("200 g de riz").entries[0];

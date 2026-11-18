@@ -2,7 +2,7 @@
 
 Backend FastAPI du journal santé privé.
 
-Version 1.11.0 — Developed by Euloge Junior MABIALA.
+Version 2.0.0 — Developed by Euloge Junior MABIALA.
 
 ## Développement rapide avec SQLite
 

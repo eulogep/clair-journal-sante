@@ -1,0 +1,12 @@
+{
+  "extends": ["html-validate:recommended"],
+  "rules": {
+    "doctype-style": "off",
+    "no-implicit-button-type": "off",
+    "no-implicit-input-type": "off",
+    "no-autoplay": "off",
+    "aria-label-misuse": "off",
+    "empty-heading": "off",
+    "element-required-attributes": "off"
+  }
+}

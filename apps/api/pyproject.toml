@@ -2,3 +2,26 @@
 testpaths = ["tests"]
 pythonpath = ["."]
 addopts = "-q"
+
+[tool.mypy]
+python_version = "3.12"
+plugins = ["pydantic.mypy"]
+ignore_missing_imports = true
+warn_unused_ignores = true
+
+[[tool.mypy.overrides]]
+module = [
+    "app.openfoodfacts",
+    "app.recipes",
+    "app.progress_charts",
+    "app.cloud_photos",
+    "app.ai_summaries",
+]
+# Temporary M1 baseline for pre-existing Literal/union-attr patterns; M2 to tighten.
+disable_error_code = ["arg-type", "union-attr", "misc"]
+
+[tool.bandit]
+targets = ["app"]
+exclude_dirs = ["tests", "migrations", ".venv"]
+# B101: app/agent.py:277 assert (fixed in M2); B105: app/config.py:84 default-secret sentinel check.
+skips = ["B101", "B105"]

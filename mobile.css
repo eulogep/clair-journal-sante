@@ -23,12 +23,67 @@
 }
 
 @supports (padding: env(safe-area-inset-top)) {
-  .topbar {
-    height: calc(76px + env(safe-area-inset-top));
-    padding-top: env(safe-area-inset-top);
-  }
-
   .app-footer {
     padding-bottom: calc(30px + env(safe-area-inset-bottom));
   }
 }
+
+.draft-preview:not(:empty), .local-insight, #conflictSection {
+  border-block: 1px solid var(--line);
+  margin-block: 16px;
+  padding-block: 8px;
+}
+.draft-preview details + details { border-top: 1px solid var(--line); }
+.draft-preview summary, .local-insight summary, #conflictSection summary {
+  cursor: pointer;
+  padding: 13px 4px;
+  color: var(--accent);
+  font-weight: 650;
+  overflow-wrap: anywhere;
+}
+.draft-controls { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(145px,100%),1fr)); gap: 10px; padding: 8px 0 14px; }
+.draft-controls label, #mealsDialog label { display: grid; gap: 5px; font-size: .85rem; }
+.draft-controls :is(input,select), #mealHistory, #goalTemplate {
+  width: 100%; min-width: 0; min-height: 44px; border-radius: 8px; padding: 8px;
+  border: 1px solid var(--control-line); color: var(--ink); background: var(--paper);
+}
+.local-insight p { line-height: 1.55; }
+.quick-chips button, .date-control button, .journal-summary .status-dot { min-height: 44px; }
+@media (prefers-reduced-motion: no-preference) {
+  .draft-controls { animation: draft-open 140ms ease-out; }
+  .button:active { transform: translateY(1px); }
+  @keyframes draft-open { from { opacity: .4; transform: translateY(-2px); } }
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark; --canvas:#171b29; --paper:#212637; --ink:#fbf3e7;
+    --quiet:#31374a; --muted:#c7c2c5; --line:#464b60; --control-line:#9294a0;
+    --accent:#f4ba7f; --primary:#323951;
+  }
+  .journal-summary, .trend-grid article:first-child, .primary, #toast, .journal-summary .status-dot, #openSummaryBtn { color:#fff7ed; }
+  .journal-summary { border-color:var(--night-line); }
+  .journal-summary .status-dot.closed { color:#252b42; }
+  body :is(input,textarea,select):not([type=checkbox]), .share-link-card, .photo-card, .goal-task, .status-dot, .empty-state { background-color:var(--paper); color:var(--ink); }
+  .private-pill { color:#b4d4bf; }
+  .primary { border-color:var(--control-line); }
+  .chart-point { fill:var(--paper); stroke:var(--accent); }
+  .chart-line { stroke:var(--accent); }
+  .coach-student-avatar { color:white; }
+}
+.vault-shell { max-width: 34rem; margin: 8vh auto; }
+.vault-shell img { border-radius: 12px; }
+.vault-shell h1 { font: 400 3.7rem/1 var(--display-font); margin: 24px 0 12px; }
+.vault-shell p { line-height: 1.55; color: var(--muted); }
+.vault-shell form, .vault-shell label { display: grid; gap: 10px; }
+.vault-shell form { gap: 18px; }
+.vault-shell input { padding: 12px; border: 1px solid var(--control-line); border-radius: 8px; }
+.vault-shell a { color: var(--accent); }
+.chart-band { fill: var(--accent, #b78023); opacity: .2; }
+.compare-periods { display: flex; align-items: center; gap: .55rem; min-height: 44px; }
+.compare-periods input { width: 1.15rem; height: 1.15rem; }
+.progress-chart-card > p { color: var(--ink); font-size: .9rem; line-height: 1.5; }
+@media (prefers-color-scheme: dark) {
+  #aboutBtn { color: var(--accent); }
+}
+.chart-controls .compare-periods { display:flex; align-self:end; }
+.compare-periods input { accent-color:var(--accent); }

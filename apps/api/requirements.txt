@@ -9,3 +9,9 @@ httpx==0.28.1
 pytest==9.1.1
 cryptography==50.0.0
 pillow==13.0.0
+pwdlib[argon2]==0.4.2
+limits==5.8.0
+rapidfuzz==3.14.6
+structlog==26.1.0
+asgi-correlation-id==5.0.1
+prometheus-fastapi-instrumentator==8.1.0

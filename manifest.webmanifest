@@ -1,14 +1,14 @@
 {
   "name": "Clair — Journal santé privé",
   "short_name": "Clair",
-  "version": "1.11.1",
+  "version": "2.0.0",
   "author": "Euloge Junior MABIALA",
   "start_url": "./",
   "scope": "./",
   "lang": "fr",
   "display": "standalone",
-  "background_color": "#f7f4ed",
-  "theme_color": "#1e493f",
+  "background_color": "#1c2350",
+  "theme_color": "#1c2350",
   "description": "Journal privé pour organiser alimentation, activité, sommeil, poids et bien-être.",
   "icons": [
     {

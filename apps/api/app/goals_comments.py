@@ -6,6 +6,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload
 
 from .coaching import (
+    CATEGORY_PERMISSION,
     accepted_coach_relationship,
     display_name,
     relationship_can_view_report,
@@ -17,6 +18,7 @@ from .models import (
     CoachStudentPermission,
     CoachStudentRelationship,
     Day,
+    Entry,
     Goal,
     GoalTask,
     TaskCompletion,
@@ -463,12 +465,21 @@ def report_for_coach_comment(
     return report, relationship
 
 
+def visible_entries(report: Day, relationship: CoachStudentRelationship):
+    categories = [category for category, permission in CATEGORY_PERMISSION.items()
+                  if getattr(relationship.permissions, permission, False)]
+    return select(Entry.id).where(Entry.user_id == report.user_id, Entry.day_id == report.id,
+                                  Entry.category.in_(categories))
+
+
 def comment_response(comment: CoachComment) -> CoachCommentResponse:
     return CoachCommentResponse(
         id=comment.id,
         coach_id=comment.coach_id,
         student_id=comment.student_id,
         daily_report_id=comment.daily_report_id,
+        entry_id=comment.entry_id,
+        reply_to=comment.reply_to,
         coach_name=display_name(comment.coach, "Coach Clair"),
         body=comment.body,
         created_at=comment.created_at,
@@ -488,11 +499,14 @@ def create_report_comment(
     user: CurrentUser,
 ) -> CoachCommentResponse:
     require_role(user, "coach")
-    report, _ = report_for_coach_comment(db, report_id, user)
+    report, relationship = report_for_coach_comment(db, report_id, user)
+    if payload.entry_id is not None and db.scalar(visible_entries(report, relationship).where(Entry.id == payload.entry_id)) is None:
+        raise HTTPException(status_code=404, detail="Entrée indisponible")
     comment = CoachComment(
         coach_id=user.id,
         student_id=report.user_id,
         daily_report_id=report.id,
+        entry_id=payload.entry_id,
         body=payload.body,
     )
     db.add(comment)
@@ -549,8 +563,9 @@ def list_report_comments(
                 detail="Rapport indisponible",
             )
     elif user.role == "coach":
-        report_for_coach_comment(db, report_id, user)
-        statement = statement.where(CoachComment.coach_id == user.id)
+        _, relationship = report_for_coach_comment(db, report_id, user)
+        statement = statement.where(CoachComment.coach_id == user.id,
+            CoachComment.entry_id.is_(None) | CoachComment.entry_id.in_(visible_entries(report, relationship)))
     else:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
@@ -572,6 +587,7 @@ def owned_coach_comment(
         )
         .where(
             CoachComment.id == comment_id,
+            CoachComment.reply_to.is_(None),
             CoachComment.coach_id == coach.id,
             CoachComment.deleted_at.is_(None),
         )
@@ -581,8 +597,29 @@ def owned_coach_comment(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Commentaire indisponible",
         )
-    report_for_coach_comment(db, comment.daily_report_id, coach)
+    report, relationship = report_for_coach_comment(db, comment.daily_report_id, coach)
+    if comment.entry_id and db.scalar(visible_entries(report, relationship).where(Entry.id == comment.entry_id)) is None:
+        raise HTTPException(status_code=404, detail="Commentaire indisponible")
     return comment
+
+
+@router.post("/comments/{comment_id}/replies", response_model=CoachCommentResponse, status_code=201)
+def reply_to_comment(comment_id: str, payload: CoachCommentWrite, db: DbSession,
+                     user: CurrentUser) -> CoachCommentResponse:
+    require_role(user, "student")
+    parent = db.scalar(select(CoachComment).where(
+        CoachComment.id == comment_id, CoachComment.student_id == user.id,
+        CoachComment.reply_to.is_(None), CoachComment.deleted_at.is_(None)))
+    if parent is None:
+        raise HTTPException(status_code=404, detail="Commentaire indisponible")
+    owned_coach_comment(db, parent.id, parent.coach)
+    reply = CoachComment(coach_id=parent.coach_id, student_id=user.id, daily_report_id=parent.daily_report_id,
+                         entry_id=parent.entry_id, reply_to=parent.id, body=payload.body)
+    db.add(reply)
+    db.flush()
+    write_audit(db, user.id, "reply_to_coach_comment", None, None, {"comment_id": reply.id})
+    db.commit()
+    return comment_response(reply)
 
 
 @router.patch(
@@ -622,6 +659,8 @@ def delete_report_comment(
     require_role(user, "coach")
     comment = owned_coach_comment(db, comment_id, user)
     comment.deleted_at = utcnow()
+    for reply in db.scalars(select(CoachComment).where(CoachComment.reply_to == comment.id)):
+        reply.deleted_at = comment.deleted_at
     write_audit(
         db,
         user.id,

@@ -13,7 +13,7 @@
 		X-Frame-Options "DENY"
 		Referrer-Policy "no-referrer"
 		Permissions-Policy "camera=(self), geolocation=(), microphone=()"
-		Content-Security-Policy "default-src 'self'; base-uri 'none'; connect-src 'self'; font-src 'self'; form-action 'self'; frame-ancestors 'none'; img-src 'self' data: blob:; manifest-src 'self'; media-src 'self' blob:; object-src 'none'; script-src 'self'; style-src 'self'; worker-src 'self' blob:"
+		Content-Security-Policy "default-src 'self'; base-uri 'none'; connect-src 'self'; font-src 'self'; form-action 'self'; frame-ancestors 'none'; img-src 'self' data: blob:; manifest-src 'self'; media-src 'self' blob:; object-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; worker-src 'self' blob:"
 	}
 
 	@service_worker path /service-worker.js
@@ -22,7 +22,7 @@
 	@manifest path /manifest.webmanifest
 	header @manifest Content-Type "application/manifest+json"
 
-	@api path /v1/* /health /ready
+	@api path /v1/* /health /ready /metrics
 	handle @api {
 		reverse_proxy https://clair-api.proudmoss-95f09691.francecentral.azurecontainerapps.io {
 			header_up Host clair-api.proudmoss-95f09691.francecentral.azurecontainerapps.io

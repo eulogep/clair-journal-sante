@@ -13,10 +13,17 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "24"
-      - name: Lint and syntax
-        run: node --check api-client.js && node --check barcode-polyfill-loader.js && node --check barcode-scanner.js && node --check app.js && node --check service-worker.js && node --check progress-photos.js && node --check progress-charts.js && node --check ai-summaries.js
-      - name: Unit and agent evaluations
-        run: node tests/core-smoke.mjs && node tests/api-client-smoke.mjs && node tests/barcode-polyfill-loader-smoke.mjs && node tests/barcode-scanner-smoke.mjs && node tests/dom-contract-smoke.mjs && node tests/sync-smoke.mjs && node tests/sync-concurrency-smoke.mjs && node tests/service-worker-smoke.mjs
+          cache: npm
+      - name: Verify Node runtime satisfies morluto/rea
+        run: node -v
+      - name: Install dependencies
+        run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Lint JS and HTML
+        run: npm run lint
+      - name: Unit and smoke checks
+        run: npm test
+      - name: Run morluto/rea security and JS audit
+        run: npm run audit:rea
       - name: Build check
         run: test -f index.html && test -f manifest.webmanifest
       - name: Web container build
@@ -24,6 +31,20 @@ jobs:
 
   api:
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:18-alpine
+        env:
+          POSTGRES_DB: clair
+          POSTGRES_USER: clair
+          POSTGRES_PASSWORD: ci-password
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd="pg_isready -U clair -d clair"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=5
     defaults:
       run:
         working-directory: apps/api
@@ -31,34 +52,42 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
-          python-version: "3.13"
+          python-version: "3.12"
           cache: pip
           cache-dependency-path: |
             apps/api/requirements.txt
             apps/api/requirements-dev.txt
       - name: Install dependencies
         run: pip install -r requirements-dev.txt
-      - name: Lint
-        run: ruff check app tests migrations
-      - name: Type and compilation check
-        run: python -m compileall -q app tests migrations
+      - name: Lint (ruff)
+        run: ruff check app tests migrations ../../tools
+      - name: Security SAST (bandit)
+        run: bandit -c pyproject.toml -r app ../../tools -q
+      - name: Type check (mypy)
+        run: mypy app ../../tools
+      - name: Compilation check
+        run: python -m compileall -q app tests migrations ../../tools
       - name: Unit and integration tests
         run: pytest
-      - name: Database migration check
+      - name: PostgreSQL 18 migration cycle and readiness smoke check
         env:
-          APP_ENV: test
-          DATABASE_URL: "sqlite:///./ci-migrations.db"
-          TOKEN_SECRET: "ci-migration-secret-long-enough-123"
+          APP_ENV: production
+          DATABASE_URL: "postgresql+psycopg://clair:ci-password@127.0.0.1:5432/clair"
+          TOKEN_SECRET: "ci-migration-secret-long-enough-for-production-check-123"
+          PUBLIC_WEB_URL: "https://clair.example"
+          ALLOWED_ORIGINS: "https://clair.example"
+          ALLOWED_HOSTS: "testserver"
         run: |
           alembic upgrade head
           alembic check
           alembic downgrade base
           alembic upgrade head
+          python -c "from fastapi.testclient import TestClient; from app.main import app; resp = TestClient(app).get('/ready'); assert resp.status_code == 200, resp.text; assert resp.json().get('status') == 'ready', resp.json(); print('PG18_READY_OK')"
       - name: Dependency audit
         run: pip-audit -r requirements.txt
       - name: Secret detection
         working-directory: ${{ github.workspace }}
         run: |
-          ! grep -RInE '(sk-[A-Za-z0-9]{20,}|BEGIN (RSA |EC |OPENSSH )?PRIVATE KEY)' --exclude-dir=.git .
+          ! grep -RInE '(sk-[A-Za-z0-9]{20,}|BEGIN (RSA |EC |OPENSSH )?PRIVATE KEY)' --exclude-dir=.git --exclude-dir=node_modules --exclude-dir=.venv .
       - name: API build
         run: docker build -t clair-api:test .
